@@ -10,7 +10,7 @@ React Native SDK for charging GoPay payments from a mobile app, for the GoPay Pa
 
 **In development, not released yet.** The package is an [Expo module](https://docs.expo.dev/modules/overview/)
 that wraps the native [iOS SDK](https://github.com/gopaycommunity/gopay-ios-sdk) and
-[Android SDK](https://github.com/gopaycommunity/gopay-android-sdk) (both 3.1.1). So far it configures the SDK, runs
+[Android SDK](https://github.com/gopaycommunity/gopay-android-sdk) (both 3.2.0). So far it configures the SDK, runs
 payment sessions (reading the payment, its outcome, the charge and the QR payment details), hosts the native card
 form with its theme, languages and validation, which turns the card into a JWE, and charges a card (a JWE or a card
 token) with 3DS. Wallets come next.

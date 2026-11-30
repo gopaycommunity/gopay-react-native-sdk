@@ -3,7 +3,7 @@ type Listener = (event: object) => void;
 const mockListeners = new Map<string, Set<Listener>>();
 
 const mockNative = {
-  version: '3.1.1',
+  version: '3.2.0',
   chargeReturnUrl: 'https://gopay.com/sdk/charge-return',
   initialize: jest.fn(),
   closeAllPaymentSessions: jest.fn(),

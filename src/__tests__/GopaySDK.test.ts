@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 
 const mockNative = {
-  version: '3.1.1',
+  version: '3.2.0',
   chargeReturnUrl: 'https://gopay.com/sdk/charge-return',
   initialize: jest.fn(),
   startPaymentSession: jest.fn(),
@@ -66,7 +66,7 @@ beforeEach(async () => {
 
 describe('GopaySDK', () => {
   it('reads version and chargeReturnUrl from the native module that Swift and Kotlin register', () => {
-    expect(GopaySDK.version).toBe('3.1.1');
+    expect(GopaySDK.version).toBe('3.2.0');
     expect(GopaySDK.chargeReturnUrl).toBe('https://gopay.com/sdk/charge-return');
     expect(requiredModuleNames).toEqual([NATIVE_MODULE_NAME]);
 
@@ -79,7 +79,7 @@ describe('GopaySDK', () => {
   });
 
   it('keeps the version in package.json for both native builds', () => {
-    expect(JSON.parse(read('package.json')).gopayNativeSdkVersion).toBe('3.1.1');
+    expect(JSON.parse(read('package.json')).gopayNativeSdkVersion).toBe('3.2.0');
   });
 });
 

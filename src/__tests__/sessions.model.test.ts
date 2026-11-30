@@ -1,14 +1,15 @@
 // A randomized, model-based test of the handle bookkeeping in src/sessions.ts.
 //
-// A fake native module keeps a registry of sessions as the native SDKs 3.1.1 do: one session per
-// payment, a start that finds one answers AUTH_012 (after its token exchange, so the session it
-// finds is registered before the first start returns), `hasPaymentSession` looks in the registry
-// and never fails (neither bridge answers it with an SDK error), closing a missing session does
-// nothing, and `closeAllPaymentSessions` closes every registered one. Each native call has its
-// effect on the registry either at once or at a later step, and its answer at a step after that;
-// steps are chosen by a seeded generator, so a run is the same every time. Starts, gets, closes,
-// closeAllPaymentSessions and sessions lost natively (an `initialize` with another connection)
-// interleave, on one or two payments, with no failures or with 15 % of native calls failing.
+// A fake native module keeps a registry of sessions as the native SDKs 3.2.0 do: one session per
+// payment, a start that finds one answers AUTH_012 (at once, or after its token exchange when it
+// raced the start that registered it, so the session it finds is registered before the first start
+// returns), `hasPaymentSession` looks in the registry and never fails (neither bridge answers it
+// with an SDK error), closing a missing session does nothing, and `closeAllPaymentSessions` closes
+// every registered one. Each native call has its effect on the registry either at once or at a
+// later step, and its answer at a step after that; steps are chosen by a seeded generator, so a run
+// is the same every time. Starts, gets, closes, closeAllPaymentSessions and sessions lost natively
+// (an `initialize` with another connection) interleave, on one or two payments, with no failures or
+// with 15 % of native calls failing.
 //
 // Invariants, checked after every step (I1, I5) and once everything has settled (I2 to I4):
 // I1  an open handle never sits on a session JS closed;
