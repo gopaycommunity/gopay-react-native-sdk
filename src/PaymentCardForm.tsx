@@ -43,10 +43,8 @@ export interface PaymentCardFormProps {
   /** The form's strings, all 12 keys. They take precedence over `locale`. */
   localeStrings?: GopayLocaleStrings;
   /**
-   * When the form shows its inline errors. `'hidden'`, the native default, when left out. On iOS,
-   * set it before the form appears: a mode changed on a form on screen reaches the field display
-   * but not what `submitCardForm` and `clearCardFormData` do to the submit flag (the iOS SDK keeps
-   * the mode the form appeared with for them; mount the form again to change it).
+   * When the form shows its inline errors. `'hidden'`, the native default, when left out. A mode
+   * changed on the form on screen applies at once, also to what the next submit and clear do.
    */
   validation?: PaymentCardFormValidation;
   /**
@@ -68,22 +66,18 @@ export interface PaymentCardFormProps {
    * `onSubmitAttemptedChange` reports and pass it back, or the flag stays as you set it: store it in
    * the handler itself, synchronously. The value the SDK reported holds until the component renders
    * after the event, the render your stored value arrives with, so a quick second change (a failed
-   * submit and `clearCardFormData` right after it) is not lost.
-   *
-   * The platforms differ, as the native SDKs do: on iOS set it before the form appears (as
-   * `validation`), and when you stop setting it the iOS form goes back to its own flag as it was
-   * before, while the Android form keeps the last value. On Android below native SDK 3.2.0, a
-   * `submitCardForm` that fails at once followed by `clearCardFormData` in the same frame may leave
-   * the flag `true`: lower it yourself after such a clear. See the README.
+   * submit and `clearCardFormData` right after it) is not lost. When you stop setting it, the form
+   * carries on from the last value it showed. See the README.
    */
   submitAttempted?: boolean;
   /**
    * Told when the SDK changes the flag of a form whose `submitAttempted` you set: `true` when
-   * `GopaySDK.submitCardForm` is called for it (on iOS only in `'live'` and `'onSubmit'`, on
-   * Android in `'hidden'` too), `false` when the form empties its fields (after a successful
-   * submit, `clearCardFormData` or as the mounted form leaves the window). Passing the value back
-   * does not tell it again. Not told while you leave `submitAttempted` out, nor when the component
-   * unmounts: lower your flag yourself then.
+   * `GopaySDK.submitCardForm` is called for it (in every `validation` mode, `'hidden'` included),
+   * `false` when the form empties its fields (after a successful submit or `clearCardFormData`) and
+   * when the form registered under `formId` leaves the window; a form that another one under the
+   * same `formId` replaced reports nothing as it leaves. Passing the value back does not tell it
+   * again. Not told while you leave `submitAttempted` out, nor when the component unmounts: lower
+   * your flag yourself then.
    */
   onSubmitAttemptedChange?: (attempted: boolean) => void;
 }

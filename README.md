@@ -52,8 +52,8 @@ await session.close();
   `null`) and `closeAllPaymentSessions()`.
 - **`GopayConfig`**: `environment` (`'production'`, `'sandbox'` or `{ development: baseUrl }`), `clientId`,
   `shareableKey`, `debugLoggingEnabled`, `locale`, `customLocales` (the card form's own translations, see
-  [Card form props](#card-form-props)), `requestTimeoutMs`, which is 30000 by default on both platforms (the
-  native default is 60 s on iOS), and `errorCallback` (see below).
+  [Card form props](#card-form-props)), `requestTimeoutMs`, which is 30000 by default on both platforms, and
+  `errorCallback` (see below).
 - **`PaymentSession`**: `paymentId`, `getStatus()`, `getPaymentOutcome()`, `chargeWithEncryptedCard(jwe, options?)`,
   `chargeWithCardToken(cardToken, options?)`, `getChargeState()`, `awaitChargeState(options?)`,
   `getQrPaymentInfo(format?)` and `close()`. In JS a session is a handle on the native session of its
@@ -131,11 +131,14 @@ const jwe = await GopaySDK.submitCardForm('checkout');
 - **`PaymentCardForm`** takes `formId`, `style` and the props in [Card form props](#card-form-props). `formId`
   is required here and in the three calls, unlike in the native SDKs, where a missing id means the form that was
   active last: a deliberate narrowing. Keep one form on screen per `formId`: a second form under the same id takes
-  it over, and what the user types into the first one goes nowhere. Changing `formId` on a mounted form moves the
+  it over, and what the user types into the first one goes nowhere until the second one leaves; then the first one
+  is read again, with what it shows. `clearCardFormData` empties both. Changing `formId` on a mounted form moves the
   form and the card the user has typed to the new id.
 - **`GopaySDK.submitCardForm(formId)`** resolves with the JWE. Send it to your backend promptly and use it for a
   single payment: the gateway accepts each JWE once and within 10 minutes of its creation. Do not log it. On
-  success the SDK drops the card and empties the form; a failure leaves the card as the user typed it.
+  success the SDK drops the card and empties the form; a failure leaves the card as the user typed it. One submit
+  runs per form: a second call while it runs encrypts nothing again and gets the same JWE or the same error, and the
+  fields take no edit meanwhile.
 - **`GopaySDK.submitCardFormWithMetadata(formId)`** resolves with `{ encryptedPayload, cardMetadata? }`, the JWE and
   what the gateway knows about the card (`scheme`, `corporate`, `brand`, `serviceType`, `issuer`,
   `issuerCountry`). It can take up to 3 seconds longer; `cardMetadata` is missing when the gateway knows nothing
@@ -145,9 +148,8 @@ const jwe = await GopaySDK.submitCardForm('checkout');
 - **Errors:** `VALIDATION_008` when no form is on screen under `formId` or its fields are empty, `VALIDATION_007`
   when the card is invalid, `CONFIG_001` before `initialize`.
 
-Call `initialize` before you show the form. The form shows before it too, but `clearCardFormData` then differs
-between the platforms, as the native SDKs do: iOS empties the form, Android does nothing and the form keeps what the
-user typed.
+Call `initialize` before you show the form. The form shows before it too, and `clearCardFormData` empties it, but a
+submit fails with `CONFIG_001` until then.
 
 **Width and height.** The parent must give the form its width: the form has no width of its own. In a column with
 the default `alignItems: 'stretch'` it gets the column's width; under `alignItems: 'center'` or in a row, give it
@@ -169,8 +171,8 @@ yours: a form taller than that is cut off below.
 **Unmounting** the component drops the card, natively. Navigating away, a reload of the JS bundle and a remount
 after Fast Refresh leave an empty form; a Fast Refresh that keeps the component, and the app going to the
 background and back, keep the card. A virtualized list (`FlatList`, `SectionList`) unmounts rows that scroll out
-of view and so drops the card, and so does `removeClippedSubviews` on both platforms, which detaches views out of
-view: keep the form outside them.
+of view and so drops the card, and so does a scroll view with `removeClippedSubviews`, which detaches the views it
+clips out of view: keep the form outside them.
 
 **Screenshots on Android.** While the form is mounted, the Android SDK sets `FLAG_SECURE` on the window it is in,
 which in React Native is the window of the whole app: no screenshots or screen recordings of any screen while the
@@ -229,20 +231,18 @@ native views skip such a value too, so the form never fails on a theme. The limi
 they keep a typo from reaching a layout that cannot hold it (Android measures in 32-bit floats). The package exports
 them, read-only, as `PAYMENT_CARD_FORM_THEME_LIMITS` (`length`, `fontSize`, `lineHeight`, `letterSpacing`).
 
-The default colors follow dark mode differently, as the native SDKs do. On iOS they change as soon as the system
-switches. On Android they come from the app theme's attributes when the form appears, and an Expo app does not
-recreate its Activity when dark mode switches (`uiMode` is in its `configChanges`), so a form with the default
-colors keeps those of the mode it appeared in until the Activity is recreated (a change of the font size, a restart).
-State the colors in `theme` where that matters.
+The default colors change with the system's light or dark mode while the form is on screen, and the card stays.
+On Android they are the app theme's, so they turn dark only where the app's theme has a dark variant. State the
+colors in `theme` where that matters.
 
-`fontFamily` is looked up differently on the two platforms, as the native SDKs and React Native do. iOS takes the
-name of a font face as `UIFont(name:)` knows it, its PostScript or full name (`Inter-Regular`). On iOS neither a
-family name (`Inter`) nor the name a font was loaded under with `expo-font` (the key in `useFonts`) is found, unless
-it is that PostScript name, although both work in a React Native `fontFamily` style. Android takes the name React
+`fontFamily` names a font the app has. iOS takes the name of a font family (`Inter`, in any letter case) or the
+PostScript or full name of one of its faces (`Inter-Regular`); a face name picks only its family, and the weights
+below pick the face (`Inter-Bold` with the default weights gives the regular face). Android takes the name React
 Native knows for `fontFamily` in a style: the name a font was loaded under with `expo-font`, or the name of a file
-in `assets/fonts`. Android also takes a system family (`monospace`, `serif`). A name a platform does not find leaves
-the system font, with the weights. A name that works on both: load the font with `expo-font` under its PostScript
-name (`useFonts({ 'Inter-Regular': require('./Inter-Regular.ttf') })`) and pass that name. `labelFontWeight` and
+in `assets/fonts`, and a system family (`monospace`, `serif`). On iOS the name a font was loaded under with
+`expo-font` (the key in `useFonts`) is found only when it is one of those names of the font. A name a platform does
+not find leaves the system font, with the weights. A name that works on both: load the font with `expo-font` under
+its family name (`useFonts({ Inter: require('./Inter-Regular.ttf') })`) and pass that name. `labelFontWeight` and
 `inputFontWeight` apply to the font on both: iOS takes the bold face of the family from 600, Android the face of
 that weight where the font has one (a family registered with `expo-font`, `<name>_bold` in `assets/fonts` from 600)
 and otherwise draws the regular face heavier. Android looks the font up when the theme arrives, so render the form
@@ -270,21 +270,16 @@ GopaySDK.initialize({ environment: 'sandbox', clientId, shareableKey, customLoca
 The native SDKs keep only the language part of a code (`'sk-SK'` is `'sk'`), so keep one code per language: two
 that reduce to one (`'cs'` and `'cs-CZ'`) both go to the native SDKs, with a warning in development, and which of
 them the form uses is not defined. An entry with a key missing is left out, with a warning in development, and
-`initialize` registers the others. A later `initialize` adds its entries
-and replaces those of the same code, but removes none: an entry the new config leaves out stays registered on both
-platforms (checked on iOS and Android) until the app is restarted, also after a reload of the JS bundle. To take a
-translation back, register the replacement under the same code.
+`initialize` registers the others. A later `initialize` replaces them: an entry its config leaves out is removed,
+and one without `customLocales` removes them all. A form on screen may show the old strings until it renders
+again (a prop changes); mounting it again makes sure.
 
 **Validation.** `validation` decides when the form shows its own errors under the fields, in the language of the
 form: `'hidden'` never (the app shows its own); `'live'` for a field once the user is done with it, and after a
 submit for every field typed into, while an empty field is never marked in this mode; `'onSubmit'` for every
 invalid field, empty ones included, once a submit was attempted.
 
-On iOS, set `validation` (and whether you drive `submitAttempted`) before the form appears. The iOS SDK keeps the
-mode the form appeared with for what `submitCardForm` and `clearCardFormData` do to the submit flag: a form that
-appeared with `'hidden'` and was switched to `'onSubmit'` shows no errors on a submit, and one that appeared without
-a driven flag does not lower yours when it is emptied. The fields show the new mode at once; for the rest, mount the
-form again (a `key` that changes with the mode). Android takes a new mode at once.
+A mode changed on the form on screen applies at once, to the fields and to what the next submit and clear do.
 
 **`onValidityChange`** is told whether the card in the form passes its validation: when the form appears, whenever
 that flips, and `false` when the form leaves. Use it to enable the pay button. On Android a configuration change
@@ -297,23 +292,18 @@ of every field typed into: whether a submit was attempted since the fields were 
 keeps it: `submitCardForm` raises it, emptying the form (a successful submit, `clearCardFormData`) lowers it. Set it
 to raise the errors yourself, for example when your pay button is tapped before you call the SDK. Then the value you
 pass is the flag, as in the native SDKs: `onSubmitAttemptedChange` tells you when the SDK changes it (`false` also
-when the mounted form leaves the window, a screen a navigator detaches or `removeClippedSubviews`, on both
-platforms; when you unmount the component, no event reaches it, so lower your flag yourself there), and you store
-the value and pass it back, or the flag stays as you set it. Store it in the handler itself, synchronously, as
-`setAttempted` below does. Passing it back raises no new event. Until the component renders after the event, the
-render your stored value arrives with, the form keeps the value it reported, so that a second change right after it,
-a failed `submitCardForm` and `clearCardFormData` in its `catch`, is not lost. `onSubmitAttemptedChange` is told
-nothing while `submitAttempted` is left out.
+when the form registered under `formId` leaves the window, a screen a navigator detaches or a scroll view with
+`removeClippedSubviews` clips, on both platforms; a form that another one under the same `formId` replaced reports
+nothing as it leaves; when you unmount the component, no event reaches it, so lower your flag yourself there), and
+you store the value and pass it back, or the flag stays as you set it. Store it in the handler itself,
+synchronously, as `setAttempted` below does. Passing it back raises no new event. Until the component renders after
+the event, the render your stored value arrives with, the form keeps the value it reported, so that a second change
+right after it, a failed `submitCardForm` and `clearCardFormData` in its `catch`, is not lost.
+`onSubmitAttemptedChange` is told nothing while `submitAttempted` is left out.
 
-The platforms differ here, as the native SDKs do:
-
-- `submitCardForm` reports `true` on iOS only in `'live'` and `'onSubmit'`; on Android in `'hidden'` too.
-- On iOS, decide before the form appears whether you drive the flag (see Validation).
-- When you stop driving it (pass `undefined` after a value), the iOS form goes back to its own flag as it was before
-  you drove it, while the Android form starts from the last value it showed.
-- On Android below native SDK 3.2.0, a `submitCardForm` that fails at once (an invalid card) followed by
-  `clearCardFormData` within the same frame may leave the flag `true` on the emptied form: the Android SDK judges the
-  clear against the flag of the last composition. Lower your flag yourself after such a clear.
+`submitCardForm` raises the flag in every `validation` mode, `'hidden'` included, where the form shows no errors but
+your handler hears `true`. You may start or stop driving the flag on the form on screen; when you stop (pass
+`undefined` after a value), the form carries on from the last value it showed.
 
 ```tsx
 const [attempted, setAttempted] = useState(false);

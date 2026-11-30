@@ -27,9 +27,10 @@ export interface PaymentCardFormTheme {
   // Typography
   /**
    * Name of a font the app has, applied to every text in the form. A name the platform does not
-   * find falls back to the system font. iOS looks it up with `UIFont(name:)` (the PostScript or full
-   * name of a registered face); Android looks it up as React Native's `fontFamily` does (a font
-   * loaded with `expo-font`, or one in `assets/fonts`).
+   * find falls back to the system font. iOS takes the name of a registered family, in any letter
+   * case, or the PostScript or full name of one of its faces, which picks only the family: the
+   * weights pick the face. Android looks it up as React Native's `fontFamily` does (a font loaded
+   * with `expo-font`, one in `assets/fonts`, or a system family).
    */
   readonly fontFamily?: string;
 

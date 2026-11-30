@@ -23,7 +23,7 @@ const config: GopayConfig = {
 
 /**
  * A custom locale under a code the SDK does not have, every string marked so it shows which set the
- * form uses. The plain initialize has none; the native SDKs keep it all the same (see the README).
+ * form uses. The plain initialize has none and removes it (see the README).
  */
 const CUSTOM_LOCALES: GopayConfig['customLocales'] = {
   xx: {

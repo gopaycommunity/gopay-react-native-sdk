@@ -26,13 +26,14 @@ export interface GopayConfig {
    * keys of `GopayLocaleStrings`. They take precedence over the SDK's language of the same code
    * and are selected by `locale` here or on the form. The native SDKs keep only the language part
    * of a code (`'cs-CZ'` is `'cs'`). An entry with a key missing is left out, with a warning in
-   * development. A later `initialize` adds its entries and replaces those of the same code, but
-   * on neither platform removes the ones it leaves out: they stay until the app restarts.
+   * development. A later `initialize` replaces them: an entry its config leaves out is removed. A
+   * form on screen may show the old strings until it renders again (a prop changes); mounting it
+   * again makes sure.
    */
   customLocales?: Record<string, GopayLocaleStrings>;
   /**
-   * Timeout of each request in milliseconds. Default 30000 on both platforms (the native default
-   * is 60 s on iOS and 30 s on Android; the bridge always passes the value).
+   * Timeout of each request in milliseconds. Default 30000 on both platforms (the bridge always
+   * passes the value).
    */
   requestTimeoutMs?: number;
   /**
@@ -108,7 +109,7 @@ const dispatchError: NativeEvents['onGopayError'] = ({ callbackId, error }) => {
 
 /**
  * A whole number of milliseconds both native SDKs take as it is. Anything else gets the default
- * here, as the native SDKs would do with their own, different defaults.
+ * here: the bridge always sends a value.
  */
 function requestTimeoutMs(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return DEFAULT_REQUEST_TIMEOUT_MS;
@@ -218,7 +219,9 @@ export const GopaySDK = Object.freeze({
   /**
    * Encrypts the card the `PaymentCardForm` with `formId` holds into a JWE for the merchant's
    * backend. The card itself never reaches JS. On success the native SDK drops its copy of the
-   * card and empties the form; a failure leaves the card as the user typed it.
+   * card and empties the form; a failure leaves the card as the user typed it. One submit runs
+   * per form: a second call while it runs encrypts nothing again and gets the same JWE or the same
+   * error, and the fields take no edit meanwhile.
    *
    * Use the JWE promptly and for a single charge: the gateway accepts it once and within 10
    * minutes of its creation. Never log it.
@@ -244,11 +247,8 @@ export const GopaySDK = Object.freeze({
 
   /**
    * Drops the native SDK's copy of the card in the form with `formId` and empties its fields, for
-   * when the user abandons the checkout while the form stays on screen. Never throws.
-   *
-   * Before `initialize` the platforms differ, as the native SDKs do: iOS empties the form all the
-   * same, while on Android, whose SDK clears only through its instance, nothing happens and the
-   * form keeps what the user typed.
+   * when the user abandons the checkout while the form stays on screen. Never throws, and works
+   * before `initialize` too. A form another one under the same `formId` covers is emptied too.
    */
   clearCardFormData(formId: string): void {
     NativeGopay.clearCardFormData(formId);
