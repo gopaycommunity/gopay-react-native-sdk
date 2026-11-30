@@ -165,11 +165,10 @@ class GopayReactNativeSDKModule : Module() {
       envelope { GopaySDK.getInstance().submitCardFormWithMetadata(formId).bridged() }
     }
 
-    // Never throws. Before `initialize` the Android SDK has no instance to clear through, so the
-    // bridge does nothing and a form on screen keeps its card; the iOS SDK empties it. A
-    // difference of the native SDKs, left as it is.
+    // Never throws, and works before `initialize` too: the SDK keeps the forms apart from its
+    // instance.
     Function("clearCardFormData") { formId: String ->
-      sdkOrNull()?.clearCardFormData(formId)
+      GopaySDK.clearCardFormData(formId)
       Unit
     }
 

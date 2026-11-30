@@ -115,8 +115,8 @@ public class GopayReactNativeSDKModule: Module {
       try await Envelope.of { try await GopaySDK.shared.submitCardFormWithMetadata(formId: formId).bridged }
     }
 
-    // Never throws. The iOS SDK clears also before `initialize` and empties a form on screen; the
-    // Android SDK cannot, so there the bridge does nothing (a difference of the native SDKs).
+    // Never throws, and works before `initialize` too: the SDK keeps the forms apart from its
+    // configuration.
     Function("clearCardFormData") { (formId: String) in
       GopaySDK.shared.clearCardFormData(formId: formId)
     }

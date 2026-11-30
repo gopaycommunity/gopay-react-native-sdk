@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import android.view.View
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -92,9 +91,6 @@ class PaymentCardFormView(context: Context, appContext: AppContext) : ExpoView(c
   /** The flag the form shows: the pending report, else the value JS sent, null for none. */
   private var flagForTheForm: Boolean? by mutableStateOf(null)
 
-  /** Whether the `ComposeView` has composed the SDK's form since the view was last attached. */
-  private var composedForm = false
-
   /** The validity last told to JS, null before the form first told it. */
   private var reportedValidity: Boolean? = null
 
@@ -106,7 +102,6 @@ class PaymentCardFormView(context: Context, appContext: AppContext) : ExpoView(c
     view.setContent {
       formId?.let {
         val hostSubmitAttempted = flagForTheForm
-        SideEffect { composedForm = true }
         PaymentCardForm(
           formId = it,
           locale = locale,
@@ -178,25 +173,6 @@ class PaymentCardFormView(context: Context, appContext: AppContext) : ExpoView(c
     pendingSubmitAttempted = attempted
     flagForTheForm = attempted
     onFormSubmitAttemptedChange(mapOf("attempted" to attempted, "seq" to reportedSubmitSeq))
-  }
-
-  /**
-   * A composed form leaving the window for good drops its card and its own flag without telling the
-   * host, where the iOS form lowers the host's flag. JS that drives the flag hears `false` here, as
-   * on iOS, so that the form it shows next does not start with the errors of an empty card. Not
-   * when the Activity is recreated (a change of the font size or the language): the SDK parks the
-   * card and the flag then, and the form that comes back takes both over, with its errors. Not for a
-   * view that never composed the form either: it had no card and told nothing. A workaround of a
-   * native difference (R12 in "Native SDK differences" of CLAUDE.md): remove it once the Android SDK
-   * lowers the host's flag itself.
-   */
-  override fun onDetachedFromWindow() {
-    val changingConfigurations = appContext.currentActivity?.isChangingConfigurations == true
-    if (composedForm && !changingConfigurations && submitAttempted != null && flagForTheForm == true) {
-      reportSubmitAttempted(false)
-    }
-    composedForm = false
-    super.onDetachedFromWindow()
   }
 
   private fun reportHeight(height: Float) {

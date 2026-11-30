@@ -120,7 +120,7 @@ declare class GopayReactNativeSDKModule extends NativeModule<NativeEvents> {
   /** Resolves with the JWE of the card the form under `formId` holds. */
   submitCardForm(formId: string): Promise<Envelope<string>>;
   submitCardFormWithMetadata(formId: string): Promise<Envelope<EncryptedCardPayloadWithMetadata>>;
-  /** Never fails; does nothing before `initialize`. */
+  /** Never fails, and works before `initialize` too. */
   clearCardFormData(formId: string): void;
 }
 
