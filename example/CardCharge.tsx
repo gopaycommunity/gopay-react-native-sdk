@@ -58,7 +58,21 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
     };
   }, []);
 
-  /** `awaitChargeState` with the chosen mode, every callback logged, then `getPaymentOutcome`. */
+  /** The manual path: the challenge `onActionRequired` reported, opened by the app's own call. */
+  const verify = async (handle: PaymentSession, redirectUrl: string) => {
+    add('handle3dsVerification…');
+    try {
+      await handle.handle3dsVerification({ redirectUrl, returnUrl: returnUrl || undefined });
+      add('handle3dsVerification: the challenge was answered');
+    } catch (error) {
+      add(`handle3dsVerification threw: ${describeError(error)}`);
+    }
+  };
+
+  /**
+   * `awaitChargeState` with the chosen mode, every callback logged, then `getPaymentOutcome`. In
+   * `'manual'` mode the address of `onActionRequired` goes to `handle3dsVerification`.
+   */
   const awaitAndOutcome = async (handle: PaymentSession) => {
     add(`awaitChargeState (${mode})…`);
     try {
@@ -66,7 +80,10 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
         threeDSMode: mode,
         returnUrl: returnUrl || undefined,
         onStateChange: (c) => add(`onStateChange: ${describeCharge(c)}`),
-        onActionRequired: (url) => add(`onActionRequired: ${url}`),
+        onActionRequired: (url) => {
+          add(`onActionRequired: ${url}`);
+          if (mode === 'manual') verify(handle, url);
+        },
       });
       add(`awaitChargeState: ${describeCharge(charge)}`);
     } catch (error) {
