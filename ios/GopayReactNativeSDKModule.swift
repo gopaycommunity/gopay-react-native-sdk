@@ -100,6 +100,21 @@ public class GopayReactNativeSDKModule: Module {
       try await self.awaitChargeState(paymentId: paymentId, callId: callId, options: options)
     }
 
+    // The 3DS challenge of the manual path. The SDK finds the view controller to present from, and
+    // judges both URLs. The session first: the native call runs on a closed session too, but the
+    // bridge has only the sessions the SDK keeps.
+    AsyncFunction("sessionHandle3dsVerification") { (paymentId: String, redirectUrl: String, returnUrl: String?) async throws -> [String: Any] in
+      try await Envelope.of {
+        try await Self.session(paymentId).handle3dsVerification(
+          redirectUrl: Self.challengeUrl(redirectUrl),
+          // A string that is no URL is as missing as none, as in awaitChargeState.
+          returnUrl: returnUrl.flatMap(URL.init(string:)),
+          presenting: nil
+        )
+        return nil
+      }
+    }
+
     // Closing a session the SDK no longer has does nothing, as closing a closed session does.
     AsyncFunction("sessionClose") { (paymentId: String) async -> [String: Any] in
       await GopaySDK.shared.getPaymentSession(paymentId)?.close()
@@ -209,6 +224,30 @@ public class GopayReactNativeSDKModule: Module {
   private static func challengePreference(_ value: String?) -> ChallengePreference? {
     value.flatMap(ChallengePreference.init(rawValue:))
   }
+
+  /// `redirectUrl` as the SDK takes it. The Android SDK takes the string and refuses one that does
+  /// not start with `http://` or `https://`, in any letter case, with `PAYMENT_010`; the iOS SDK
+  /// takes a `URL` and refuses one whose scheme is neither. What only Android would refuse
+  /// (`https:host`), and a string that is no `URL` at all, goes to the SDK as a URL without a
+  /// scheme, which it refuses with that code and reports to `errorCallback` as the Android SDK
+  /// does. The bridge makes no error of its own here; the SDK's message then ends "no scheme at
+  /// all", for `https:host` too.
+  ///
+  /// One case stays apart from Android: a string that starts with `http(s)://` and that
+  /// `URL(string:)` does not take (a space or a non-ASCII character on iOS 16) is refused here at
+  /// once, as an app on the iOS SDK alone could not pass it either, while the Android SDK hands
+  /// it to its WebView.
+  private static func challengeUrl(_ redirectUrl: String) -> URL {
+    guard let url = URL(string: redirectUrl) else { return unloadableChallengeUrl }
+    let lowercased = redirectUrl.lowercased()
+    if lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://") { return url }
+    // The SDK refuses every other scheme itself, and says which it was.
+    let scheme = url.scheme?.lowercased()
+    return scheme == "http" || scheme == "https" ? unloadableChallengeUrl : url
+  }
+
+  /// A URL without a scheme, which the SDK refuses with `PAYMENT_010` before it opens anything.
+  private static let unloadableChallengeUrl = URL(string: "redirectUrl")!
 
   /// The SDK's session for `paymentId`, or `AUTH_013` as a call on a closed session throws it.
   private static func session(_ paymentId: String) async throws -> PaymentSession {

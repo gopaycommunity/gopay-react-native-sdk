@@ -116,6 +116,15 @@ declare class GopayReactNativeSDKModule extends NativeModule<NativeEvents> {
     callId: string,
     options: NativeAwaitChargeOptions
   ): Promise<AwaitChargeAnswer>;
+  /**
+   * Opens the 3DS challenge at `redirectUrl` and answers once it is over. `returnUrl` null, or one
+   * the SDK cannot use, waits for `chargeReturnUrl`.
+   */
+  sessionHandle3dsVerification(
+    paymentId: string,
+    redirectUrl: string,
+    returnUrl: string | null
+  ): Promise<Envelope<null>>;
 
   /** Resolves with the JWE of the card the form under `formId` holds. */
   submitCardForm(formId: string): Promise<Envelope<string>>;

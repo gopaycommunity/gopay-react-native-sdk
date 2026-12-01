@@ -6,6 +6,7 @@ import type {
   AwaitChargeOptions,
   ChargeOptions,
   ChargePaymentResponse,
+  Handle3dsVerificationParams,
   PaymentDetails,
   PaymentOutcome,
   QrCodeFormat,
@@ -42,6 +43,23 @@ export interface PaymentSession {
    * settles.
    */
   awaitChargeState(options?: AwaitChargeOptions): Promise<ChargePaymentResponse>;
+  /**
+   * Opens the 3DS challenge at `redirectUrl` in the native SDK's own screen and resolves once the
+   * challenge is answered. For `awaitChargeState` in `'manual'` mode, which only reports the address
+   * (`onActionRequired`); in `'automatic'` mode the SDK opens it itself. Resolving says that the
+   * challenge came back, not that the payment went through: the wait that runs, or `getChargeState`,
+   * tells.
+   *
+   * `redirectUrl` is the `action.redirectUrl` of the charge. One that is not an `http(s)://` address
+   * rejects with `PAYMENT_010` before anything opens, and so does a challenge that never reached the
+   * user. A challenge the user closes rejects with `PAYMENT_011`; the charge may still be through.
+   * One challenge runs at a time in the app: a call while another is open, one that
+   * `awaitChargeState` opened in `'automatic'` mode too, rejects with `PAYMENT_008`.
+   *
+   * On Android the call waits, without a limit, for a screen of the app to be in front before it
+   * opens the challenge; closing the session ends that wait with `AUTH_013`.
+   */
+  handle3dsVerification(params: Handle3dsVerificationParams): Promise<void>;
   getQrPaymentInfo(format?: QrCodeFormat): Promise<QrPaymentDetails>;
   /**
    * Closes this handle for good. The native session, with its secret and token, closes with the
@@ -288,6 +306,16 @@ class PaymentSessionHandle implements PaymentSession {
 
   async awaitChargeState(options: AwaitChargeOptions = {}): Promise<ChargePaymentResponse> {
     return awaitChargeState(this.open(), options);
+  }
+
+  async handle3dsVerification(params: Handle3dsVerificationParams): Promise<void> {
+    unwrap(
+      await NativeGopay.sessionHandle3dsVerification(
+        this.open(),
+        params.redirectUrl,
+        params.returnUrl ?? null
+      )
+    );
   }
 
   async getQrPaymentInfo(format?: QrCodeFormat): Promise<QrPaymentDetails> {

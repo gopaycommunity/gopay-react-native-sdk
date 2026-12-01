@@ -147,6 +147,16 @@ class GopayReactNativeSDKModule : Module() {
       answer + ("events" to sent.get())
     }
 
+    // The 3DS challenge of the manual path. No Activity is passed: the SDK opens the challenge from
+    // the screen in front, and judges both URLs. The session first: the native call runs on a closed
+    // session too, but the bridge has only the sessions the SDK keeps.
+    AsyncFunction("sessionHandle3dsVerification") Coroutine { paymentId: String, redirectUrl: String, returnUrl: String? ->
+      envelope {
+        session(paymentId).handle3dsVerification(redirectUrl, returnUrl)
+        null
+      }
+    }
+
     // Closing a session the SDK no longer has does nothing, as closing a closed session does.
     AsyncFunction("sessionClose") { paymentId: String ->
       envelope {

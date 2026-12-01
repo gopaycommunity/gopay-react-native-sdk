@@ -92,12 +92,16 @@ export interface AwaitChargeOptions {
   readonly intervalMs?: number;
   /**
    * How long the charge may stay undecided before the call fails with `PAYMENT_007`, in
-   * milliseconds from the call. Default 30000. Lifted while a 3DS challenge is open.
+   * milliseconds from the call. Default 30000. The first 3DS address the charge reports lifts it:
+   * in `'automatic'` mode it starts again once the challenge is over, in `'manual'` mode it stays
+   * lifted, and the call then waits until the gateway decides the charge or the session closes.
    */
   readonly initialTimeoutMs?: number;
   /**
    * Default `'automatic'`: the native SDK opens the 3DS challenge itself and polls on after it.
-   * Any other value than these two rejects the call with `VALIDATION_007`.
+   * `'manual'`: the call only reports the address through `onActionRequired` and polls on; the app
+   * opens the challenge, with `PaymentSession.handle3dsVerification`. Any other value than these
+   * two rejects the call with `VALIDATION_007`.
    */
   readonly threeDSMode?: ThreeDSMode;
   /**
@@ -115,10 +119,25 @@ export interface AwaitChargeOptions {
   /**
    * Called once for each new `action.redirectUrl` the charge reports, before the call settles. In
    * `'automatic'` mode the native SDK opens the challenge without waiting for it, so the challenge
-   * may be on screen already when it runs; in `'manual'` mode the challenge is the app's to run.
-   * An exception it throws is logged with `console.error` and does not end the call.
+   * may be on screen already when it runs; in `'manual'` mode the challenge is the app's to run,
+   * with `PaymentSession.handle3dsVerification`. Each address comes once: keep it if the challenge
+   * may have to open again. An exception it throws is logged with `console.error` and does not end
+   * the call.
    */
   readonly onActionRequired?: (redirectUrl: string) => void;
+}
+
+/** What `PaymentSession.handle3dsVerification` takes. */
+export interface Handle3dsVerificationParams {
+  /** The `action.redirectUrl` of the charge, as `onActionRequired` reports it. */
+  readonly redirectUrl: string;
+  /**
+   * The `callback.return_url` the payment was created with, where the challenge ends. Without a
+   * usable one (missing, not `http(s)` or without a host) the native SDK waits for
+   * `GopaySDK.chargeReturnUrl` instead, and then the payment has to be created with that address,
+   * or the screen never closes by itself.
+   */
+  readonly returnUrl?: string;
 }
 
 /**
