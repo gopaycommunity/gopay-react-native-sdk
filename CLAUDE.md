@@ -47,10 +47,13 @@ Rules:
   answers `AUTH_013` in JS. A start or get waits for a running close, and asks again when
   `closeAllPaymentSessions` overlapped it. `startPaymentSession` asks `hasPaymentSession` first and returns a
   handle without a native start when the session exists; `AUTH_012` from a racing start also becomes a handle.
-  That is one of two places JS differs from native on purpose; the other is `formId`, required in JS for the card
-  form and its three calls, where the native SDKs take `nil` for the form that was active last. Race tests answer each native call in a step of its
-  own, in both orders; `src/__tests__/sessions.model.test.ts` runs seeded random interleavings against a model of
-  the native registry and checks the invariants in its header. Keep that model true to the native SDKs.
+  That is one of three places JS differs from native on purpose. The second is `formId`, required in JS for the card
+  form and its three calls, where the native SDKs take `nil` for the form that was active last. The third is
+  `handle3dsVerification`, which natively runs on a closed session too: the bridge has only the sessions the native
+  SDK keeps, so a closed handle and a session that is gone answer `AUTH_013`. Race tests answer each native call
+  in a step of its own, in both orders; `src/__tests__/sessions.model.test.ts` runs seeded random interleavings
+  against a model of the native registry and checks the invariants in its header. Keep that model true to the
+  native SDKs.
 - **Callbacks are module events, paired by id.** Expo functions take no JS function, so `onStateChange`,
   `onActionRequired` and `errorCallback` are events (`onChargeStateChange`, `onChargeActionRequired`,
   `onGopayError`, internal names; `src/callbacks.ts`). JS makes up an id for each `awaitChargeState` call and each
@@ -111,6 +114,14 @@ coordination's backlog.
 - Before `initialize` the Android SDK answers `CONFIG_001` where iOS has an empty registry. The Android bridge checks
   `GopaySDK.isInitialized()` and answers as iOS (`sdkOrNull` in `GopayReactNativeSDKModule.kt`). Remove once Android
   answers as iOS.
+- A `redirectUrl` of `handle3dsVerification` that is no address answers `PAYMENT_010` on both, but the rules differ:
+  Android refuses a string that does not start with `http://` or `https://`, iOS a `URL` whose scheme is neither
+  (`https:host` passes there). The iOS bridge judges the string by Android's rule and hands the SDK a URL without a
+  scheme for what Android would refuse and for a string that is no `URL` (`challengeUrl` in
+  `GopayReactNativeSDKModule.swift`), so the error is the SDK's own and reaches `errorCallback` as on Android; the
+  bridge throws no code itself. One case stays apart: a string that starts with `http(s)://` and that `URL(string:)`
+  does not take is refused on iOS at once, as in the iOS SDK alone, while Android hands it to its WebView. Remove
+  once the iOS SDK takes the string or applies the same rule.
 - The bridge always sends `requestTimeoutMs`, 30000 unless the app sets it (`toNativeConfig` in `src/GopaySDK.ts`),
   on purpose, although both native defaults are 30 s since 3.2.0. Keep it: it pins one value on both platforms.
 

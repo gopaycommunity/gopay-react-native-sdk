@@ -26,6 +26,84 @@ token) with 3DS. Wallets come next.
   `pod install`; `use_frameworks!` is not required.
 - **Android** 7.0 (API 24) or later. The native SDK comes from Maven Central (`cz.gopay:sdk`).
 
+### Which versions the package supports
+
+The package supports the current Expo SDK and the one before it, now 58 and 57. Its platform minimums, iOS 16.4 and
+Android API 24, are the defaults of the Expo 57 and 58 templates, so a default Expo app needs no setting and the
+package has no config plugin. When a new Expo SDK comes out, the package moves on with it: the oldest Expo SDK is
+dropped, and the minimums rise to those of the oldest one still supported. Such a release is a breaking change of
+the package and gets a new major version.
+
+An app whose own minimum is lower than the package's does not build with it:
+
+- **iOS:** `pod install` leaves out every pod that needs a newer iOS and says so for each, this package among them:
+  `[Expo] @gopaycz/gopay-react-native-sdk was not linked: requires iOS 16.4 but app targets 15.1`. On Expo 58 and 57
+  Expo's own pods need iOS 16.4 too, so `pod install` fails there before the package matters; where only the package
+  is left out, the app fails at start, where it cannot find the native module.
+- **Android:** the build stops at the manifests, `Manifest merger failed : uses-sdk:minSdkVersion 23 cannot be
+  smaller than version 24 declared in library [:gopaycz-gopay-react-native-sdk]`.
+
+Raise the app's minimum, in an Expo app with
+[`expo-build-properties`](https://docs.expo.dev/versions/latest/sdk/build-properties/) and a new prebuild:
+
+```json
+{
+  "expo": {
+    "plugins": [
+      ["expo-build-properties", { "ios": { "deploymentTarget": "16.4" }, "android": { "minSdkVersion": 24 } }]
+    ]
+  }
+}
+```
+
+In an app without prebuild, set `platform :ios, '16.4'` in `ios/Podfile` and `minSdkVersion = 24` in
+`android/build.gradle`.
+
+---
+
+## Installation
+
+In an Expo app, add the package and build the app again; Expo's autolinking finds the native module, and nothing is
+added to `app.json`:
+
+```bash
+npx expo install @gopaycz/gopay-react-native-sdk
+npx expo prebuild
+npx expo run:ios      # or run:android
+```
+
+### In an app without Expo (React Native Community CLI)
+
+The package is an Expo module, so the app needs Expo's module system first. `install-expo-modules` adds it to an
+existing React Native app; then install the package and the pods:
+
+```bash
+npx install-expo-modules@latest
+npm install @gopaycz/gopay-react-native-sdk
+cd ios && pod install
+```
+
+Nothing of the package itself needs a manual step. `install-expo-modules`, though, has not caught up with the
+React Native 0.88 template (checked with `install-expo-modules` 0.18.3, React Native 0.88.1 and Expo 58), and four
+places of the app need a change by hand after it; a later version of the tool may make them itself:
+
+1. **`ios/<App>/AppDelegate.swift`** now extends `ExpoAppDelegate`, so its
+   `application(_:didFinishLaunchingWithOptions:)` needs `override`, and should return what `super` returns. Without
+   it the app does not compile.
+2. **`ios/<App>/SceneDelegate.swift`** starts React Native itself and must start it with Expo's factory: add
+   `internal import Expo`, extend `ExpoReactNativeFactoryDelegate` in place of
+   `RCTDefaultReactNativeFactoryDelegate`, and create `ExpoReactNativeFactory(delegate: self)` in place of
+   `RCTReactNativeFactory(delegate: self)`. Without it the app builds and shows an empty screen: no Expo module is
+   there (`Cannot read property 'EventEmitter' of undefined`).
+3. **The Xcode build phase "Bundle React Native code and images"** looks up the Expo CLI with
+   `require.resolve('@expo/cli')`, which does not find it in Expo 58. Use
+   `require.resolve('@expo/cli', { paths: [require.resolve('expo/package.json')] })`. Without it a Release build
+   fails where it bundles the JavaScript.
+4. **`android/app/build.gradle`** has the same lookup in `cliFile`, and needs the same change for the same reason.
+
+`install-expo-modules` also sets the iOS deployment target to 16.4 and asks before it does; in a script, pass
+`--non-interactive`.
+
 ---
 
 ## Usage
@@ -56,9 +134,9 @@ await session.close();
   `errorCallback` (see below).
 - **`PaymentSession`**: `paymentId`, `getStatus()`, `getPaymentOutcome()`, `chargeWithEncryptedCard(jwe, options?)`,
   `chargeWithCardToken(cardToken, options?)`, `getChargeState()`, `awaitChargeState(options?)`,
-  `getQrPaymentInfo(format?)` and `close()`. In JS a session is a handle on the native session of its
-  `paymentId`, and several handles may share one session (see below). A call on a closed handle, or on a session
-  the native SDK no longer has, fails with `AUTH_013`.
+  `handle3dsVerification({ redirectUrl, returnUrl? })`, `getQrPaymentInfo(format?)` and `close()`. In JS a session
+  is a handle on the native session of its `paymentId`, and several handles may share one session (see below). A
+  call on a closed handle, or on a session the native SDK no longer has, fails with `AUTH_013`.
 - **`PaymentCardForm`**: `formId`, `style`, `theme`, `locale`, `localeStrings`, `validation`, `allowsAutofill`,
   `onValidityChange`, `submitAttempted` and `onSubmitAttemptedChange` ([Card form](#card-form),
   [Card form props](#card-form-props)); the form is submitted with `GopaySDK.submitCardForm(formId)` or
@@ -365,8 +443,8 @@ await session.close();
     challenge lifts it; after an automatic challenge it starts again.
   - `threeDSMode`: `'automatic'` (default) opens the 3DS challenge in the native SDK and polls on once it closes.
     `'manual'` only reports the address through `onActionRequired` and polls on without a timeout; the challenge
-    is then yours to run, and nothing opens. Any other value throws `VALIDATION_007`, so that a misspelt
-    `'manual'` never opens a challenge the app meant to run.
+    is then yours to run, with `handle3dsVerification` (see [3DS](#3ds)), and nothing opens by itself. Any other
+    value throws `VALIDATION_007`, so that a misspelt `'manual'` never opens a challenge the app meant to run.
   - `returnUrl`: the `callback.return_url` the payment was created with, where the automatic challenge ends.
     Without a usable one (missing, not `http(s)` or without a host), the SDK waits for `GopaySDK.chargeReturnUrl`
     instead, and then the payment has to be created with that address, on both platforms.
@@ -391,10 +469,75 @@ ends; two waits on the same payment each get only their own states. Two differen
 A closed handle answers `AUTH_013` at once. Closing the session while a wait runs, by its last handle or by
 `closeAllPaymentSessions()`, ends the wait with `AUTH_013` at its next read.
 
-**After a reload** JS no longer hears a wait that was running. On Android the bridge's native calls are cancelled
-with the old JS context, so the wait stops and an automatic 3DS challenge that is open closes; on iOS the wait runs
-on to its end and its states go nowhere. Nothing is charged twice either way: after the reload, read
-`getChargeState()` or `getPaymentOutcome()` on the session, which stays, before you offer to pay again.
+**After a reload** JS no longer hears a wait or a `handle3dsVerification` that was running. On Android the bridge's
+native calls are cancelled with the old JS context, so the wait stops and a 3DS challenge that is open closes; on
+iOS the wait runs on to its end and its states go nowhere, and an open challenge stays until the user answers or
+closes it. (In `'manual'` mode a wait that has reported an address has no end of its own: it runs until the gateway
+decides the charge or the session closes, so to stop it after a reload, get the session with `getPaymentSession`
+and `close()` it.) Nothing is charged twice either way: after the reload, read `getChargeState()` or
+`getPaymentOutcome()` on the session, which stays, before you offer to pay again.
+
+### 3DS
+
+The gateway decides whether a charge needs a 3DS challenge: the charge then reports `'ACTION_REQUIRED'` with an
+address (`action.redirectUrl`), and the challenge runs in a screen of the native SDK, a web view over the app.
+
+**`'automatic'` is enough for most apps.** `awaitChargeState()` opens the challenge itself as soon as the gateway
+asks for it and polls on once it is over, as in the steps above; the app only passes `returnUrl`.
+
+**`'manual'` with `handle3dsVerification`** is for an app that decides itself when the challenge opens: after a
+screen of its own that tells the user what comes, once its own sheet or animation is gone, or again after the user
+closed the challenge by mistake (the automatic mode opens each address once). The wait reports each address once,
+and the app keeps it and opens it:
+
+```ts
+const openChallenge = (redirectUrl: string) =>
+  session.handle3dsVerification({ redirectUrl, returnUrl }).catch((error) => {
+    // PAYMENT_011: the user closed the challenge, PAYMENT_010: it never reached the user
+    if (error instanceof GopayError) setChallengeError(error.code);
+  });
+
+const charge = await session.awaitChargeState({
+  threeDSMode: 'manual',
+  onActionRequired: (redirectUrl) => {
+    setChallengeUrl(redirectUrl); // reported once: keep it, to open the challenge again
+    openChallenge(redirectUrl);
+  },
+});
+```
+
+- **`handle3dsVerification({ redirectUrl, returnUrl? })`** opens the challenge at `redirectUrl` and resolves once
+  it is answered. That says only that the challenge came back, not that the payment went through: the wait that
+  runs, or `getChargeState()`, tells. The native SDK finds the screen to open it from, over a React Native `Modal`
+  too.
+- **`redirectUrl`** is the `action.redirectUrl` of the charge, as `onActionRequired` reports it. One that does not
+  start with `http://` or `https://` throws `PAYMENT_010` before anything opens, on both platforms.
+- **`returnUrl`** is the `callback.return_url` the payment was created with, where the challenge ends, as for
+  `awaitChargeState`. Without a usable one (missing, not `http(s)` or without a host) the SDK waits for
+  `GopaySDK.chargeReturnUrl` instead, and then the payment has to be created with that address, or the screen never
+  closes by itself and the user can only close it.
+- **Errors:** `PAYMENT_011` when the user closes the challenge (the charge may still be through: read
+  `getChargeState()` before you offer to pay again), `PAYMENT_010` when the challenge never reached the user (a
+  page that did not load, an address that is not `http(s)`), `PAYMENT_008` while another challenge is open, one
+  that `awaitChargeState` opened in `'automatic'` mode too, and on Android also while another call still waits for a
+  screen to open its challenge from: one challenge runs at a time in the app. On iOS a call that finds no view
+  controller to present from fails with `INTERNAL_001`.
+- **The wait goes on.** In `'manual'` mode `awaitChargeState` has no timeout once it reported an address, and what
+  `handle3dsVerification` ends with does not end it: after `PAYMENT_011` or `PAYMENT_010` it polls on until the
+  gateway decides the charge. Open the challenge again with the same address, which `onActionRequired` reported
+  only once, so keep it; or end the wait by closing the session (`AUTH_013` at its next read).
+- **A closed handle** answers `AUTH_013`, and so does a session the native SDK no longer has. (The native
+  `handle3dsVerification` runs on a closed session too; the bridge finds the session by its `paymentId`, so here
+  it does not.) A challenge that is open stays when the session closes.
+- **On Android** the call waits, without a limit, for a screen of the app to be in front before it opens the
+  challenge, so one started while the app is in the background opens when the app comes back; closing the session
+  ends that wait with `AUTH_013`. The challenge is an Activity of its own on top of the app's. A user who leaves
+  during a challenge and comes back through the recent apps finds it as it was; coming back in a way that starts
+  the app's main Activity again closes it, because React Native's Activity is `singleTask` and Android then closes
+  what is above it. That ends the challenge with `PAYMENT_011`. In `'automatic'` mode the same error ends
+  `awaitChargeState` too, so nothing waits any more; in `'manual'` mode the wait goes on. Either way the user may
+  have answered the challenge before leaving: read `getChargeState()`, and while it is `'ACTION_REQUIRED'`, open
+  the challenge again with `handle3dsVerification` and its `action.redirectUrl`.
 
 ### Error callback
 
@@ -467,6 +610,10 @@ For the session handles it also has a checkout that starts the session in an eff
 `initialize (other connection)`, which changes only the request timeout, so the native SDK closes every session and
 the handles answer `AUTH_013`. Strict Mode runs effects twice only in a development (Debug) build; in a Release
 build the checkout runs its effect once.
+
+The card charge section pays with the card from the form or with a card token, with a switch for
+`challengePreference` and one for `threeDSMode`; in `'manual'` mode it passes the address of `onActionRequired` to
+`handle3dsVerification` and logs how the challenge ended.
 
 The card form section shows `PaymentCardForm` with the id `checkout` (in `<StrictMode>` too), buttons for
 `submitCardForm`, `submitCardFormWithMetadata` and `clearCardFormData`, and one that unmounts and mounts the form
