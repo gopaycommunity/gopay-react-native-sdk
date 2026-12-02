@@ -131,6 +131,43 @@ final class PaymentCardFormView: ExpoView {
     }
     return window?.rootViewController
   }
+
+  /// How far below the focused field the scroll view keeps clear of the keyboard: the field's text
+  /// sits inside a box with padding, and its error line is under the box. Sized for the default
+  /// theme; a theme with larger padding or text leaves less of the box above the keyboard.
+  private static let keyboardClearance: CGFloat = 32
+
+  /// Tells a React Native `ScrollView` with `automaticallyAdjustKeyboardInsets` where the focused
+  /// field of the form is, so that it scrolls the field above the keyboard as it does for its own
+  /// `TextInput`. The scroll view asks the first responder, through the responder chain, each time
+  /// the keyboard changes its frame; the form's `UITextField` does not answer, so the question
+  /// reaches this view. Only the field's place on the screen is told, nothing of what it holds.
+  /// The selector and the keys are React Native's internals, so each is used only when the scroll
+  /// view answers to it; a field outside the scroll view is told as React Native tells its own.
+  @objc(reactUpdateResponderOffsetForScrollView:)
+  func reactUpdateResponderOffset(forScrollView sender: Any?) {
+    guard let scrollView = sender as? UIView,
+          let field = Self.firstResponder(in: hostingController.view) else { return }
+    guard field.isDescendant(of: scrollView) else {
+      if scrollView.responds(to: NSSelectorFromString("setFirstResponderViewOutsideScrollView:")) {
+        scrollView.setValue(field, forKey: "firstResponderViewOutsideScrollView")
+      }
+      return
+    }
+    guard scrollView.responds(to: NSSelectorFromString("setFirstResponderFocus:")) else { return }
+    var focus = field.convert(field.bounds, to: nil)
+    let formBottom = convert(bounds, to: nil).maxY
+    focus.size.height = max(focus.height, min(focus.height + Self.keyboardClearance, formBottom - focus.minY))
+    scrollView.setValue(NSValue(cgRect: focus), forKey: "firstResponderFocus")
+  }
+
+  private static func firstResponder(in view: UIView) -> UIView? {
+    if view.isFirstResponder { return view }
+    for subview in view.subviews {
+      if let found = firstResponder(in: subview) { return found }
+    }
+    return nil
+  }
 }
 
 private final class HostedCardFormModel: ObservableObject {
