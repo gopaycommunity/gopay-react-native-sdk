@@ -96,6 +96,20 @@ Rules:
   unmount, the `false` of the form registered under `formId` leaving the window (a form another one under the same
   id replaced reports nothing, on both platforms; the bridge adds nothing) and `FLAG_SECURE` are the native form's
   own.
+- **Keyboard, focus and direction of the card form** (README "Keyboard, focus and accessibility"). On iOS the view
+  answers `reactUpdateResponderOffsetForScrollView:` from the responder chain (the form's `UITextField` does not), so
+  a `ScrollView` with `automaticallyAdjustKeyboardInsets` keeps the focused field above the keyboard: it writes the
+  field's place, never its content, into React Native's `firstResponderFocus`, or the field into
+  `firstResponderViewOutsideScrollView` when it is outside that scroll view, by KVC. The selector and both keys are
+  React Native internals, so each write sits behind `responds(to:)`; check them when React Native is raised. The iOS
+  view passes React Native's `semanticContentAttribute` to the form as SwiftUI `layoutDirection`, which SwiftUI does
+  not read by itself; on Android Compose follows the view's direction. On Android a form that leaves the window with
+  the focus lets it go: the window root blocks its descendants until the parent reports that no view took the focus
+  (a one-off global focus listener restores it, a `post` on the next turn of the main loop is the fallback and closes
+  the keyboard if no field has the focus by then), so no `TextInput` takes the focus, while one mounted in the same
+  batch with `autoFocus` still can. `Keyboard.dismiss()` does not reach the form on either platform; the bridge adds
+  no focus API and no focus event (they would carry nothing of the fields anyway). The example's `keyboard checkout`
+  screen (`example/KeyboardCheckout.tsx`) is the place to check all of it by hand.
 - **Models** are converted by hand on both sides (`bridged` in Swift, `Bridged.kt`), with the native property
   names, enums as their raw values and no entry for a null. `PaymentDetails.paymentSecret` never crosses.
 - **Wallets.** `isWalletAvailable` is the native device check outside an envelope: the native SDKs report no error

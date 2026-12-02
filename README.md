@@ -260,6 +260,59 @@ form is mounted. The flag comes off when the form unmounts, unless the window ha
 the SDK does not set it, so screenshots keep working during development. On iOS the form covers itself in the app
 switcher and while the screen is recorded.
 
+#### Keyboard, focus and accessibility
+
+The fields are the native SDK's own text fields with a numeric keyboard. The focus moves on by itself from the card
+number to the expiry and the CVV once a field is complete and valid; on Android the keyboard has Next, and Done on
+the CVV. React Native does not know about these fields, though: `Keyboard.dismiss()` and a tap outside with
+`keyboardShouldPersistTaps` reach only React Native's own `TextInput`, and so does, on Android, a `ScrollView` that
+scrolls to a focused field. Put the form in a screen like this one:
+
+```tsx
+<KeyboardAvoidingView style={{ flex: 1 }} behavior="height" enabled={Platform.OS === 'android'}>
+  <ScrollView
+    automaticallyAdjustKeyboardInsets
+    keyboardDismissMode="on-drag"
+    keyboardShouldPersistTaps="handled">
+    {/* the order, the address… */}
+    <PaymentCardForm formId="checkout" />
+    <Button title="Pay" onPress={pay} />
+  </ScrollView>
+</KeyboardAvoidingView>
+```
+
+- **Fields above the keyboard.** On iOS, `automaticallyAdjustKeyboardInsets` on the `ScrollView` is enough: the form
+  tells the scroll view where its focused field is, and the scroll view keeps that field above the keyboard as it
+  does for a `TextInput`. In our checks (iOS 26.4) that held also when the focus moved on to the expiry and the CVV
+  and after a rotation, and a `KeyboardAvoidingView` on iOS brought the field only partly into view; leave it off
+  there. On Android the window of an Expo app (edge to edge) does not shrink for the keyboard, so the `ScrollView`
+  needs a `KeyboardAvoidingView` with `behavior="height"`; with it the form scrolled above the keyboard in our checks
+  (Android 16). Either way the pay button under the form can be scrolled to while the keyboard is up.
+- **Closing the keyboard.** `Keyboard.dismiss()` does nothing to the form on either platform. On iOS the numeric
+  keyboard has no return key: use `keyboardDismissMode="on-drag"` (or `"interactive"`) on the `ScrollView`, so that
+  dragging the screen closes it. On Android the user closes it with Done on the CVV or with Back; `on-drag` does not
+  reach the form there. On iOS `clearCardFormData` and a successful submit, which empties the form, close the keyboard
+  too; on Android the focus and the keyboard stay after both.
+- **Focus when the form goes.** When the form leaves the screen with the focus in it (unmounted, or the screen
+  left), the keyboard closes and no other field takes the focus, on both platforms. A change of a prop such as
+  `theme` keeps the focus and the keyboard. Back from the background, the focused field of the form has the focus
+  again. A known limitation on Android, from Compose: its keyboard opens again too, also when the user had closed it
+  before.
+- **Safe area.** Like a `TextInput`, the form has no safe area of its own: on iOS in landscape the camera housing
+  covers its edge unless the screen keeps its content in the safe area (for example with `SafeAreaView` or
+  `useSafeAreaInsets` of `react-native-safe-area-context`).
+- **Screen readers.** VoiceOver and TalkBack reach the fields where the form is, in the reading order of the screen
+  around it. A field is read with its placeholder or value; the visible label is a text of its own just before the
+  field, and a validation error a text just after it, read in that order but not announced when they appear. With
+  `labelHidden: true` in `theme` the label becomes the field's own label. Do not set `accessible` on a view around
+  the form: on iOS it groups everything in it into one element, and the fields can no longer be reached.
+- **Right to left.** The form follows React Native's layout direction, from `I18nManager` or a `direction` style on
+  a view around it, and mirrors with the screen: labels and the expiry on the right, the CVV on the left. On Android
+  the SDK keeps the digits of the card number left to right; on iOS they stayed left to right in our checks (iOS
+  26.4), typed, as the placeholder and pasted.
+- **Text size.** The form follows the system text size (Dynamic Type, font scale) and measures its height again
+  when it changes; in our checks (iOS 26.4, Android 16) nothing overlapped at the largest size.
+
 ### Card form props
 
 ```tsx
@@ -724,6 +777,19 @@ locale `initialize (customLocales xx)` registers), `validation`,
 `allowsAutofill` and a driven `submitAttempted`, and the line under it shows `onValidityChange` and
 `onSubmitAttemptedChange`. Type the card into the form by hand; the result shows only the length of the JWE and
 how many parts it has, never the JWE itself. A successful submit needs the merchant's keys in `example/.env.local`.
+
+The `keyboard checkout` button opens, in place of the main screen (its card form and a mounted Strict Mode checkout
+unmount, and mount again when the screen closes), a checkout screen of its own for the keyboard, the focus, screen readers, right
+to left and the text size: a `ScrollView` with content above the form (and a `TextInput`), the form low on the
+screen and a pay button under it, set up as [Keyboard, focus and accessibility](#keyboard-focus-and-accessibility)
+recommends. Switches turn the `KeyboardAvoidingView` and (on iOS) `automaticallyAdjustKeyboardInsets` off and on,
+step `keyboardDismissMode` through its values, unmount the form (leaving a text or a `TextInput` with `autoFocus`
+in its place), change its theme and put it under a view with
+`direction: 'rtl'`; buttons call `Keyboard.dismiss()` and `clearCardFormData`. For right to left across the whole
+app, `forceRTL(true)` sets `I18nManager.forceRTL`: close the app and open it again for it to apply, and
+`forceRTL(false)` the same way back (or switch the device to Arabic or Hebrew). For the text size, set the largest
+size in the device's settings (iOS: Accessibility › Display & Text Size › Larger Text; Android: Display › Font size,
+which restarts the screen).
 
 If CocoaPods fails during prebuild, run it with `LANG=en_US.UTF-8`.
 
