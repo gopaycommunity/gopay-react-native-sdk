@@ -60,6 +60,16 @@ final class PaymentCardFormView: ExpoView {
     model.setHostSubmitAttempted(attempted)
   }
 
+  /// React Native lays the view out in its own direction, set per view from the `direction` style
+  /// and `I18nManager`, and tells it through this attribute. SwiftUI takes the direction from its
+  /// environment instead, so the form gets it there and mirrors with the views around it.
+  override var semanticContentAttribute: UISemanticContentAttribute {
+    didSet {
+      hostingController.view.semanticContentAttribute = semanticContentAttribute
+      model.layoutDirection = semanticContentAttribute == .forceRightToLeft ? .rightToLeft : .leftToRight
+    }
+  }
+
   /// The number of the last `onFormSubmitAttemptedChange` JS has answered.
   func setSubmitAttemptedAck(_ ack: Int?) {
     model.answer(ack ?? 0)
@@ -177,6 +187,8 @@ private final class HostedCardFormModel: ObservableObject {
   @Published var localeStrings: GopayLocaleStrings?
   @Published var validation = PaymentCardFormValidationDisplay.hidden
   @Published var allowsAutofill = false
+  /// The direction React Native lays the view out in.
+  @Published var layoutDirection = LayoutDirection.leftToRight
   /// The submit flag JS drives, `nil` while it leaves the flag to the form.
   @Published private(set) var hostSubmitAttempted: Bool?
   /// The value reported last, until JS answers that report; `nil` when JS has answered every one.
@@ -303,6 +315,7 @@ private struct HostedCardForm: View {
       }
     )
     .onPreferenceChange(FormSizeKey.self) { model.measured($0) }
+    .environment(\.layoutDirection, model.layoutDirection)
   }
 }
 
