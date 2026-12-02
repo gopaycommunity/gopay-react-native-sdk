@@ -10,6 +10,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 
 import { logErrorCallback } from './CardCharge';
 import { CardFormCheckout, Checkout } from './Checkout';
+import { KeyboardCheckout } from './KeyboardCheckout';
 
 // A tool for checking the bridge by hand, not a demo. The merchant's keys come from
 // example/.env.local (see .env.example), which git ignores; the repository holds none.
@@ -77,6 +78,8 @@ export default function App() {
   );
   // The two handles of `two starts at once`.
   const [pair, setPair] = useState<PaymentSession[]>([]);
+  // The checkout screen for the keyboard, focus and accessibility, shown instead of this one.
+  const [keyboardCheckout, setKeyboardCheckout] = useState(false);
 
   // The output never shows the payment secret: no call returns it, and it is never printed.
   const run = (label: string, call: () => unknown) => async () => {
@@ -209,6 +212,16 @@ export default function App() {
     ],
   ];
 
+  // The keyboard checkout replaces the main screen: its card form unmounts (the card is wiped) and so
+  // does a mounted Strict Mode checkout (it closes its handle); closing this screen mounts them again.
+  if (keyboardCheckout) {
+    return (
+      <View style={styles.safe}>
+        <KeyboardCheckout config={config} onClose={() => setKeyboardCheckout(false)} />
+      </View>
+    );
+  }
+
   return (
     <View style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
@@ -217,6 +230,12 @@ export default function App() {
           {GopaySDK.version}
         </Text>
         <Text style={styles.small}>{GopaySDK.chargeReturnUrl}</Text>
+        <Pressable
+          testID="keyboard checkout"
+          style={[styles.button, styles.screenButton]}
+          onPress={() => setKeyboardCheckout(true)}>
+          <Text style={styles.buttonText}>keyboard checkout</Text>
+        </Pressable>
         <Text style={styles.small}>
           sandbox, clientId {config.clientId ? 'set' : 'missing'}, shareableKey{' '}
           {config.shareableKey ? 'set' : 'missing'}
@@ -300,6 +319,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   buttonText: { color: '#fff', fontSize: 12 },
+  screenButton: { alignSelf: 'flex-start', marginTop: 8 },
   output: {
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     fontSize: 11,
