@@ -32,6 +32,23 @@ export interface PaymentSession {
    * result with {@link PaymentSession.awaitChargeState}.
    */
   chargeWithCardToken(cardToken: string, options?: ChargeOptions): Promise<ChargePaymentResponse>;
+  /**
+   * Pays with the device's wallet, Apple Pay on iOS and Google Pay on Android, in one call: the
+   * native SDK fetches the wallet's configuration for this payment from the gateway, shows the
+   * sheet, and charges the token the sheet returns. The token never leaves the native SDK. Read
+   * the result with {@link PaymentSession.awaitChargeState}, as after a card charge.
+   *
+   * Show the wallet button by `GopaySDK.isWalletAvailable()`; a payment the wallet cannot pay
+   * then fails here, before a charge exists, and the payment and its session stay usable.
+   *
+   * Rejects with `PAYMENT_011` when the user closes the sheet without paying (nothing is charged;
+   * `getChargeState` then rejects with `PAYMENT_012`), `PAYMENT_004` when the wallet cannot be used
+   * (on iOS also when the app's Apple Pay entitlement lacks the Merchant ID the gateway sends),
+   * `PAYMENT_003` for a token the SDK cannot use (the iOS Simulator returns an empty one; on
+   * Android any other failure of the sheet, and a call with no screen of the app in front) and
+   * `PAYMENT_009` while another wallet sheet is open. A charge that fails keeps its own code.
+   */
+  chargeWithWallet(options?: ChargeOptions): Promise<ChargePaymentResponse>;
   getChargeState(): Promise<ChargePaymentResponse>;
   /**
    * Polls the charge until it is decided, running a 3DS challenge on the way in `'automatic'`
@@ -297,6 +314,12 @@ class PaymentSessionHandle implements PaymentSession {
         cardToken,
         options?.challengePreference ?? null
       )
+    );
+  }
+
+  async chargeWithWallet(options?: ChargeOptions): Promise<ChargePaymentResponse> {
+    return unwrap(
+      await NativeGopay.sessionChargeWithWallet(this.open(), options?.challengePreference ?? null)
     );
   }
 

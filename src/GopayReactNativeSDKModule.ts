@@ -89,6 +89,11 @@ declare class GopayReactNativeSDKModule extends NativeModule<NativeEvents> {
   /** Whether the native SDK has a session for `paymentId`. */
   hasPaymentSession(paymentId: string): Promise<Envelope<boolean>>;
   closeAllPaymentSessions(): Promise<Envelope<null>>;
+  /**
+   * Apple Pay or Google Pay, outside an envelope: the native SDKs report no error from it and answer `false` where the
+   * device cannot tell, before `initialize` on Android too.
+   */
+  isWalletAvailable(): Promise<boolean>;
 
   sessionGetStatus(paymentId: string): Promise<Envelope<PaymentDetails>>;
   sessionGetPaymentOutcome(paymentId: string): Promise<Envelope<PaymentOutcome>>;
@@ -108,6 +113,14 @@ declare class GopayReactNativeSDKModule extends NativeModule<NativeEvents> {
   sessionChargeWithCardToken(
     paymentId: string,
     cardToken: string,
+    challengePreference: ChallengePreference | null
+  ): Promise<Envelope<ChargePaymentResponse>>;
+  /**
+   * Fetches the wallet's configuration, shows the Apple Pay or Google Pay sheet and charges its
+   * token. `challengePreference` null sends none. The token never leaves native.
+   */
+  sessionChargeWithWallet(
+    paymentId: string,
     challengePreference: ChallengePreference | null
   ): Promise<Envelope<ChargePaymentResponse>>;
   /** Sends the call's events with `callId`, which JS makes unique to the call. */

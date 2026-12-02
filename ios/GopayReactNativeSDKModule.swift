@@ -56,6 +56,11 @@ public class GopayReactNativeSDKModule: Module {
       return Envelope.success(nil)
     }
 
+    // Whether the device can pay with Apple Pay. Never throws, and needs no `initialize`.
+    AsyncFunction("isWalletAvailable") { () async -> Bool in
+      await GopaySDK.isWalletAvailable()
+    }
+
     AsyncFunction("sessionGetStatus") { (paymentId: String) async throws -> [String: Any] in
       try await Envelope.of { try await Self.session(paymentId).getStatus().bridged }
     }
@@ -89,6 +94,18 @@ public class GopayReactNativeSDKModule: Module {
       try await Envelope.of {
         try await Self.session(paymentId).chargeWithCardToken(
           cardToken,
+          browserData: nil,
+          challengePreference: Self.challengePreference(challengePreference)
+        ).bridged
+      }
+    }
+
+    // The wallet, Apple Pay. The SDK fetches the wallet's configuration and shows the sheet, which
+    // PassKit presents in a window of its own; the token goes to the gateway only. The browser data
+    // is the SDK's.
+    AsyncFunction("sessionChargeWithWallet") { (paymentId: String, challengePreference: String?) async throws -> [String: Any] in
+      try await Envelope.of {
+        try await Self.session(paymentId).chargeWithWallet(
           browserData: nil,
           challengePreference: Self.challengePreference(challengePreference)
         ).bridged

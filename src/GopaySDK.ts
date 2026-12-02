@@ -217,6 +217,22 @@ export const GopaySDK = Object.freeze({
   },
 
   /**
+   * Whether the device's wallet can pay: Apple Pay on iOS, Google Pay on Android. Use it to show
+   * or hide the wallet button before {@link PaymentSession.chargeWithWallet}. Never rejects with a
+   * `GopayError`: where the device cannot tell, the answer is `false`. A failure of the bridge itself
+   * rejects as a plain error, like any call.
+   *
+   * It checks the device only: whether the user has a card saved in the wallet is not checked (the
+   * sheet lets them add one), and neither are the card networks of a particular payment. On iOS it
+   * needs no `initialize`. On Android it asks Google Play services, in the environment the config
+   * implies (`TEST` unless the environment is `'production'`), and answers `false` before
+   * `initialize` and where Play services cannot be asked.
+   */
+  async isWalletAvailable(): Promise<boolean> {
+    return NativeGopay.isWalletAvailable();
+  },
+
+  /**
    * Encrypts the card the `PaymentCardForm` with `formId` holds into a JWE for the merchant's
    * backend. The card itself never reaches JS. On success the native SDK drops its copy of the
    * card and empties the form; a failure leaves the card as the user typed it. One submit runs

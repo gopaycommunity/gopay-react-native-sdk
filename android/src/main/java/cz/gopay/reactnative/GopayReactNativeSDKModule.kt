@@ -84,6 +84,12 @@ class GopayReactNativeSDKModule : Module() {
       }
     }
 
+    // Whether Google Pay can pay on this device. Never throws: before `initialize` the SDK answers
+    // false, with the reason in its debug log.
+    AsyncFunction("isWalletAvailable") Coroutine { ->
+      GopaySDK.isWalletAvailable()
+    }
+
     AsyncFunction("sessionGetStatus") Coroutine { paymentId: String ->
       envelope { session(paymentId).getStatus().bridged() }
     }
@@ -120,6 +126,17 @@ class GopayReactNativeSDKModule : Module() {
       envelope {
         session(paymentId)
           .chargeWithCardToken(cardToken, challengePreference = challengePreferenceOf(challengePreference))
+          .bridged()
+      }
+    }
+
+    // The wallet, Google Pay. No Activity is passed: the SDK opens the sheet from the screen in
+    // front, and with none in front fails at once. The SDK fetches the wallet's configuration; the
+    // token goes to the gateway only. The browser data is the SDK's.
+    AsyncFunction("sessionChargeWithWallet") Coroutine { paymentId: String, challengePreference: String? ->
+      envelope {
+        session(paymentId)
+          .chargeWithWallet(challengePreference = challengePreferenceOf(challengePreference))
           .bridged()
       }
     }
