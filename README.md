@@ -12,8 +12,8 @@ React Native SDK for charging GoPay payments from a mobile app, for the GoPay Pa
 that wraps the native [iOS SDK](https://github.com/gopaycommunity/gopay-ios-sdk) and
 [Android SDK](https://github.com/gopaycommunity/gopay-android-sdk) (both 3.2.0). So far it configures the SDK, runs
 payment sessions (reading the payment, its outcome, the charge and the QR payment details), hosts the native card
-form with its theme, languages and validation, which turns the card into a JWE, and charges a card (a JWE or a card
-token) with 3DS. Wallets come next.
+form with its theme, languages and validation, which turns the card into a JWE, charges a card (a JWE or a card
+token) with 3DS, and pays with the device's wallet, Apple Pay or Google Pay.
 
 ---
 
@@ -29,10 +29,11 @@ token) with 3DS. Wallets come next.
 ### Which versions the package supports
 
 The package supports the current Expo SDK and the one before it, now 58 and 57. Its platform minimums, iOS 16.4 and
-Android API 24, are the defaults of the Expo 57 and 58 templates, so a default Expo app needs no setting and the
-package has no config plugin. When a new Expo SDK comes out, the package moves on with it: the oldest Expo SDK is
-dropped, and the minimums rise to those of the oldest one still supported. Such a release is a breaking change of
-the package and gets a new major version.
+Android API 24, are the defaults of the Expo 57 and 58 templates, so a default Expo app needs no setting for them;
+the package's config plugin sets only the Apple Pay entitlement (see [Setting up Apple Pay](#setting-up-apple-pay)).
+When a new Expo SDK comes out, the package moves on with it: the oldest Expo SDK is dropped, and the minimums rise
+to those of the oldest one still supported. Such a release is a breaking change of the package and gets a new major
+version.
 
 An app whose own minimum is lower than the package's does not build with it:
 
@@ -63,8 +64,8 @@ In an app without prebuild, set `platform :ios, '16.4'` in `ios/Podfile` and `mi
 
 ## Installation
 
-In an Expo app, add the package and build the app again; Expo's autolinking finds the native module, and nothing is
-added to `app.json`:
+In an Expo app, add the package and build the app again; Expo's autolinking finds the native module, and nothing has
+to be added to `app.json` unless the app pays with Apple Pay (see [Setting up Apple Pay](#setting-up-apple-pay)):
 
 ```bash
 npx expo install @gopaycz/gopay-react-native-sdk
@@ -127,16 +128,17 @@ await session.close();
 
 - **`GopaySDK`**: `version`, `chargeReturnUrl`, `initialize(config)`,
   `startPaymentSession({ paymentId, paymentSecret, scope? })`, `getPaymentSession(paymentId)` (a handle or
-  `null`) and `closeAllPaymentSessions()`.
+  `null`), `closeAllPaymentSessions()` and `isWalletAvailable()`.
 - **`GopayConfig`**: `environment` (`'production'`, `'sandbox'` or `{ development: baseUrl }`), `clientId`,
   `shareableKey`, `debugLoggingEnabled`, `locale`, `customLocales` (the card form's own translations, see
   [Card form props](#card-form-props)), `requestTimeoutMs`, which is 30000 by default on both platforms, and
   `errorCallback` (see below).
 - **`PaymentSession`**: `paymentId`, `getStatus()`, `getPaymentOutcome()`, `chargeWithEncryptedCard(jwe, options?)`,
-  `chargeWithCardToken(cardToken, options?)`, `getChargeState()`, `awaitChargeState(options?)`,
-  `handle3dsVerification({ redirectUrl, returnUrl? })`, `getQrPaymentInfo(format?)` and `close()`. In JS a session
-  is a handle on the native session of its `paymentId`, and several handles may share one session (see below). A
-  call on a closed handle, or on a session the native SDK no longer has, fails with `AUTH_013`.
+  `chargeWithCardToken(cardToken, options?)`, `chargeWithWallet(options?)`, `getChargeState()`,
+  `awaitChargeState(options?)`, `handle3dsVerification({ redirectUrl, returnUrl? })`, `getQrPaymentInfo(format?)`
+  and `close()`. In JS a session is a handle on the native session of its `paymentId`, and several handles may share
+  one session (see below). A call on a closed handle, or on a session the native SDK no longer has, fails with
+  `AUTH_013`.
 - **`PaymentCardForm`**: `formId`, `style`, `theme`, `locale`, `localeStrings`, `validation`, `allowsAutofill`,
   `onValidityChange`, `submitAttempted` and `onSubmitAttemptedChange` ([Card form](#card-form),
   [Card form props](#card-form-props)); the form is submitted with `GopaySDK.submitCardForm(formId)` or
@@ -539,6 +541,99 @@ const charge = await session.awaitChargeState({
   have answered the challenge before leaving: read `getChargeState()`, and while it is `'ACTION_REQUIRED'`, open
   the challenge again with `handle3dsVerification` and its `action.redirectUrl`.
 
+### Paying with a wallet
+
+Apple Pay on iOS and Google Pay on Android go through the same two calls. The native SDK fetches the wallet's
+configuration for the payment from the gateway, shows the sheet and charges the token it returns; the token never
+reaches JS.
+
+```ts
+import { GopayError, GopaySDK } from '@gopaycz/gopay-react-native-sdk';
+
+// When the checkout opens: the device decides whether to show the Apple Pay or Google Pay button.
+const showWallet = await GopaySDK.isWalletAvailable();
+
+// When the user taps it:
+try {
+  await session.chargeWithWallet(); // shows the sheet and charges
+  await session.awaitChargeState({ returnUrl }); // as after a card charge, 3DS included
+} catch (error) {
+  if (error instanceof GopayError && error.code === 'PAYMENT_011') {
+    // The sheet was closed without paying: nothing was charged, the payment and its session stay.
+  }
+}
+```
+
+- **`GopaySDK.isWalletAvailable()`** checks the device only and never rejects with a `GopayError`: where the device
+  cannot tell, the answer is `false`. Whether the user has a card in the wallet is not checked (the sheet lets them
+  add one), and neither are the card networks of a particular payment. On iOS it needs no `initialize`. On Android
+  it passes on what Google Play services answer in the environment the config implies (`TEST` unless the
+  environment is `'production'`), and answers `false` before `initialize` and where Play services cannot be asked.
+- **`session.chargeWithWallet(options?)`** takes the same `challengePreference` as the card charges and resolves
+  with the charge as the gateway answered; read the result with `awaitChargeState`. Show the button by
+  `isWalletAvailable` alone and leave the wallet's configuration to this call: a payment the wallet cannot pay then
+  fails here, before a charge exists. The browser data for 3DS comes from the device. The native SDKs' `getWalletInfo`
+  and the `browserData` parameter are not in the package.
+- **One sheet at a time** in the app; a second call while one is open rejects with `PAYMENT_009`.
+- **On Android** the sheet opens from the screen of the app that is in front. With none in front, the app in the
+  background say, the call fails at once with `PAYMENT_003` and nothing is charged. (The 3DS challenge waits for the
+  app to come back; Google Pay does not.)
+
+| Code | Apple Pay (iOS) | Google Pay (Android) |
+| --- | --- | --- |
+| `PAYMENT_011` | The sheet was closed without paying | The same |
+| `PAYMENT_004` | Apple Pay cannot be used: the device cannot pay with it, the payment allows no card network Apple Pay supports, or the sheet could not be shown, also when the Merchant ID the gateway sends is not in the app's entitlement | Google Pay cannot show its sheet on this device |
+| `PAYMENT_003` | The sheet gave no usable token; the iOS Simulator always gives an empty one | Any other failure of the sheet or its token, a call with no screen of the app in front, or a sheet that did not appear within 30 seconds |
+| `PAYMENT_009` | Another wallet sheet is open | The same |
+
+Before the sheet, fetching the wallet's configuration fails as a request does (`NETWORK_*`, with `httpStatus` and
+`gatewayError`), for example when the wallet is not enabled for the merchant at GoPay. After the sheet, a charge
+that fails keeps its own code. While the payment has no charge yet, after `PAYMENT_011` say, `getChargeState()`
+rejects with `PAYMENT_012`. The native SDKs do not report `PAYMENT_011` to `errorCallback`.
+
+#### Setting up Apple Pay
+
+The sheet works only once the app and GoPay are set up for it. The steps are in the GoPay guide,
+[Apple Pay, App setup](https://api-docs.gopay.com/en/docs/06-apple-pay.md); in short, you create an Apple Merchant ID,
+enable Apple Pay for the app with that ID, and exchange the Payment Processing Certificate with GoPay through
+`integration@gopay.com`.
+
+The Merchant ID, the card networks and the amounts on the sheet come from the gateway for each payment; the
+package has no Apple Pay settings of its own. The Merchant ID the gateway sends has to be in the app's entitlement
+`com.apple.developer.in-app-payments`, otherwise the call rejects with `PAYMENT_004`. In an Expo app the package's
+config plugin writes it at prebuild:
+
+```json
+{
+  "expo": {
+    "plugins": [["@gopaycz/gopay-react-native-sdk", { "merchantIdentifier": "merchant.com.example.shop" }]]
+  }
+}
+```
+
+`merchantIdentifier` takes one Merchant ID or an array of them. Merchant IDs the entitlement has already stay;
+without `merchantIdentifier` the plugin changes nothing. The App ID of the app needs Apple Pay with the same
+Merchant ID in Apple's developer portal, so that the provisioning profile allows the entitlement. In an app without
+prebuild, add the Apple Pay capability with the Merchant ID in Xcode instead.
+
+In the iOS Simulator the sheet shows, but gives back an empty token, so the call ends with `PAYMENT_003`. Test the
+payment on a device signed in with an Apple Pay sandbox tester account, see Apple's
+[Apple Pay sandbox testing](https://developer.apple.com/apple-pay/sandbox-testing/).
+
+#### Setting up Google Pay
+
+The plugin writes nothing for Android. The environment (`TEST` or `PRODUCTION`), the card networks, the amount and
+the tokenization parameters come from the gateway for each payment. In the sandbox nothing has to be set up on
+Google's side: the gateway answers with `TEST`, and Google Pay shows test cards under an unverified-merchant banner.
+Production needs the app registered in the [Google Pay & Wallet Console](https://pay.google.com/business/console)
+and approved, and your Google merchant identifier sent to GoPay; the steps are in the GoPay guide,
+[Google Pay, App setup](https://api-docs.gopay.com/en/docs/07-google-pay.md).
+
+On an Android emulator without a Google account we saw `isWalletAvailable()` answer `false`, and
+`chargeWithWallet()` called there anyway showed Google Play services' message that Google Pay needs a Google
+account; closing it rejected with `PAYMENT_011`. Test the payment on a device or an emulator with Google Play and a
+Google account.
+
 ### Error callback
 
 `errorCallback` in the config gets each error the native SDK reports, once, for central logging:
@@ -614,6 +709,13 @@ build the checkout runs its effect once.
 The card charge section pays with the card from the form or with a card token, with a switch for
 `challengePreference` and one for `threeDSMode`; in `'manual'` mode it passes the address of `onActionRequired` to
 `handle3dsVerification` and logs how the challenge ended.
+
+The same section has the wallet: a `pay with Apple Pay` or `pay with Google Pay` button, shown when
+`isWalletAvailable` answered `true` (checked when the section mounts and by the `isWalletAvailable` button; on
+Android check again after `initialize`), and `chargeWithWallet anyway`, which calls it whatever the device answered.
+When `chargeWithWallet` throws, the log shows `getChargeState` too. `app.json` sets the config plugin with
+`merchant.com.gopay.sdk`, the Merchant ID of the native SDK's demo; Apple Pay on an iPhone also needs the example
+signed with a team whose App ID has Apple Pay with that Merchant ID.
 
 The card form section shows `PaymentCardForm` with the id `checkout` (in `<StrictMode>` too), buttons for
 `submitCardForm`, `submitCardFormWithMetadata` and `clearCardFormData`, and one that unmounts and mounts the form

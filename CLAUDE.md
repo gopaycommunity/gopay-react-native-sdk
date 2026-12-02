@@ -98,6 +98,11 @@ Rules:
   own.
 - **Models** are converted by hand on both sides (`bridged` in Swift, `Bridged.kt`), with the native property
   names, enums as their raw values and no entry for a null. `PaymentDetails.paymentSecret` never crosses.
+- **Wallets.** `isWalletAvailable` is the native device check outside an envelope: the native SDKs report no error
+  from it and answer `false` where the device cannot tell, so it never rejects with a `GopayError`.
+  `chargeWithWallet` passes no Activity and no `browserData`; the native SDK finds the screen and derives the data.
+  The config plugin `app.plugin.js` writes only the Apple Pay entitlement `com.apple.developer.in-app-payments` from
+  `merchantIdentifier`; it writes nothing for Android and is no run-once plugin.
 - `GOPAY_ERROR_CODES` in `src/GopayError.ts` is compared with `sdk/docs/ERROR_CODES.md` of both native repos
   when they are checked out next to this one; otherwise (CI) that test is skipped.
 
@@ -147,5 +152,5 @@ npx expo run:ios      # or run:android; add --configuration Release / --variant 
 ```
 
 `pod install` fails without a UTF-8 `LANG`. `npm pack` must contain only `build/`, `src/`,
-`ios/`, `android/build.gradle`, `android/src/main` and `expo-module.config.json` (plus
-`package.json`, `README.md`, `LICENSE`).
+`ios/`, `android/build.gradle`, `android/src/main`, `expo-module.config.json` and
+`app.plugin.js` (plus `package.json`, `README.md`, `LICENSE`).
