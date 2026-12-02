@@ -11,6 +11,7 @@
     "android": {
       "package": "cz.gopay.reactnative.example"
     },
+    "plugins": [["../app.plugin.js", { "merchantIdentifier": "merchant.com.gopay.sdk" }]],
     "experiments": {
       "autolinkingModuleResolution": true
     }

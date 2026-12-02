@@ -11,9 +11,9 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 
 import { describeError, describeJwe } from './describe';
 
-// A tool for checking the card charge through the bridge by hand, not a demo. Neither the JWE nor
-// the card token is ever shown: the JWE only by its length and parts, the token only as "given"
-// or "empty".
+// A tool for checking the card and wallet charges through the bridge by hand, not a demo. Neither
+// the JWE nor the card token is ever shown: the JWE only by its length and parts, the token only as
+// "given" or "empty". The wallet's token never reaches JS.
 
 /** The lines of `errorCallback`, which the App's config passes to `initialize`. */
 const errorCallbackListeners = new Set<(line: string) => void>();
@@ -50,6 +50,31 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
   const [cardToken, setCardToken] = useState('');
   const [log, setLog] = useState<string[]>([]);
   const add = (line: string) => setLog((lines) => [...lines, line]);
+  /** What `isWalletAvailable` answered last; null until it has. The wallet button shows by it. */
+  const [walletAvailable, setWalletAvailable] = useState<boolean | null>(null);
+
+  /** Asks `isWalletAvailable` and logs the answer; `current` says whether the answer is still wanted. */
+  const checkWallet = (current: () => boolean = () => true) =>
+    GopaySDK.isWalletAvailable().then(
+      (available) => {
+        if (!current()) return;
+        setWalletAvailable(available);
+        add(`isWalletAvailable: ${available}`);
+      },
+      (error) => {
+        if (current()) add(`isWalletAvailable threw: ${describeError(error)}`);
+      }
+    );
+
+  // Once when the section mounts, as a checkout would. On Android before `initialize` the answer
+  // is false: check again after it.
+  useEffect(() => {
+    let mounted = true;
+    checkWallet(() => mounted);
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     errorCallbackListeners.add(add);
@@ -109,8 +134,35 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
     }
   };
 
+  /**
+   * `chargeWithWallet`, then the same wait as after a card charge. When `chargeWithWallet` throws,
+   * `getChargeState` shows what the gateway has.
+   */
+  const payWithWallet = async (handle: PaymentSession) => {
+    add('chargeWithWallet…');
+    let charge: ChargePaymentResponse;
+    try {
+      charge = await handle.chargeWithWallet(options);
+    } catch (error) {
+      add(`chargeWithWallet threw: ${describeError(error)}`);
+      try {
+        add(`getChargeState: ${describeCharge(await handle.getChargeState())}`);
+      } catch (stateError) {
+        add(`getChargeState threw: ${describeError(stateError)}`);
+      }
+      return;
+    }
+    add(`chargeWithWallet: ${describeCharge(charge)}`);
+    await awaitAndOutcome(handle);
+  };
+
   const options = { challengePreference: preference };
+  const wallet = Platform.OS === 'ios' ? 'Apple Pay' : 'Google Pay';
+  const walletButtons: [string, () => void][] = walletAvailable
+    ? [[`pay with ${wallet}`, run('pay with wallet', payWithWallet)]]
+    : [];
   const buttons: [string, () => void][] = [
+    ...walletButtons,
     [
       'pay with the card from the form',
       run('pay with form', async (handle) => {
@@ -131,6 +183,9 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
       }),
     ],
     ['awaitChargeState only', run('await', awaitAndOutcome)],
+    ['isWalletAvailable', () => checkWallet()],
+    // For checking what the call does where the wallet button stays hidden.
+    ['chargeWithWallet anyway', run('wallet anyway', payWithWallet)],
     [
       `challengePreference: ${preference ?? 'none'}`,
       () => setPreference(PREFERENCES[(PREFERENCES.indexOf(preference) + 1) % PREFERENCES.length]),
