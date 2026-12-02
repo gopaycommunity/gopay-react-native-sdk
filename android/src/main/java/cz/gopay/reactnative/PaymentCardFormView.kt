@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -211,6 +214,66 @@ class PaymentCardFormView(context: Context, appContext: AppContext) : ExpoView(c
       }
     }
     super.onAttachedToWindow()
+    heldFocus = composeView.hasFocus()
+    observedTree = viewTreeObserver.also { it.addOnGlobalFocusChangeListener(focusListener) }
+  }
+
+  /**
+   * Whether the form holds the focus of the window, as the last change of the window's focus left
+   * it. Compose keeps the focus in its own view while it moves between the fields, so the window
+   * hears only the focus entering and leaving the form. A form removed with the focus loses it just
+   * before it is detached, without telling the window, so [onDetachedFromWindow] still sees it set.
+   */
+  private var heldFocus = false
+
+  private val focusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ ->
+    heldFocus = composeView.hasFocus()
+  }
+
+  /** The window's observer the listener is on, kept to take it off the same one. */
+  private var observedTree: ViewTreeObserver? = null
+
+  /**
+   * Lets the focus go when the form leaves the window with it, instead of handing it on. Android
+   * gives the focus of a removed view to the first focusable view of the window, a React Native
+   * `TextInput` in a checkout, which opens the keyboard there. The window root blocks its
+   * descendants only for that hand-on: the parent tells the window right after it that no view took
+   * the focus, and the root is restored then, so a `TextInput` mounted in the same batch (with
+   * `autoFocus`) can take the focus. Where the window hears nothing (the window going away), the
+   * next turn of the main loop restores the root. Then the keyboard closes unless a field has the
+   * focus by that time.
+   */
+  override fun onDetachedFromWindow() {
+    observedTree?.takeIf { it.isAlive }?.removeOnGlobalFocusChangeListener(focusListener)
+    observedTree = null
+    val root = rootView as? ViewGroup
+    if ((heldFocus || composeView.hasFocus()) && root != null && root !== this) {
+      heldFocus = false
+      val focusability = root.descendantFocusability
+      root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+      val tree = root.viewTreeObserver
+      var blocked = true
+      lateinit var unblock: ViewTreeObserver.OnGlobalFocusChangeListener
+      val restore = {
+        if (blocked) {
+          blocked = false
+          if (root.descendantFocusability == ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+            root.descendantFocusability = focusability
+          }
+        }
+        if (tree.isAlive) tree.removeOnGlobalFocusChangeListener(unblock)
+      }
+      unblock = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> restore() }
+      tree.addOnGlobalFocusChangeListener(unblock)
+      root.post {
+        restore()
+        if (root.findFocus() == null) {
+          val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+          imm?.hideSoftInputFromWindow(root.windowToken, 0)
+        }
+      }
+    }
+    super.onDetachedFromWindow()
   }
 
   /** Where Compose creates the window recomposer: the child of `android.R.id.content`, else the root. */
