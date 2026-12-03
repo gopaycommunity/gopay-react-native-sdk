@@ -5,22 +5,21 @@ import {
   type PaymentSession,
 } from '@gopaycz/gopay-react-native-sdk';
 import { requireNativeModule } from 'expo';
-import { StrictMode, useCallback, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { logErrorCallback } from './CardCharge';
 import { CardFormCheckout, Checkout } from './Checkout';
+import { DemoConfig } from './DemoConfig';
+import { chargedAmount, type DemoSettings } from './DemoSettings';
 import { KeyboardCheckout } from './KeyboardCheckout';
+import { createPayment } from './MerchantBackendSimulator';
+import { describeError, toJson } from './describe';
+import { monospace, usePalette } from './palette';
+import { EnvironmentBadge, Header, Screen } from './ui';
 
-// A tool for checking the bridge by hand, not a demo. The merchant's keys come from
-// example/.env.local (see .env.example), which git ignores; the repository holds none.
-const config: GopayConfig = {
-  environment: 'sandbox',
-  clientId: process.env.EXPO_PUBLIC_GOPAY_CLIENT_ID || undefined,
-  shareableKey: process.env.EXPO_PUBLIC_GOPAY_SHAREABLE_KEY || undefined,
-  debugLoggingEnabled: true,
-  errorCallback: logErrorCallback,
-};
+// The developer console: a tool for checking the bridge by hand, call by call. The merchant's keys
+// come from example/.env.local (see DemoConfig.ts), which git ignores; the repository holds none.
+const config: GopayConfig = DemoConfig.sdkConfig;
 
 /**
  * A custom locale under a code the SDK does not have, every string marked so it shows which set the
@@ -50,18 +49,24 @@ const nativeModule = requireNativeModule<{
 }>('GopayReactNativeSDK');
 
 /** A thrown value as JSON: a GopayError with every field, anything else with its name and message. */
-function describeError(error: unknown): string {
+function errorJson(error: unknown): string {
   if (error instanceof GopayError) {
     const { name, code, message, httpStatus, chargeState, gatewayError } = error;
-    return JSON.stringify({ name, code, message, httpStatus, chargeState, gatewayError }, null, 2);
+    return toJson({ name, code, message, httpStatus, chargeState, gatewayError });
   }
-  if (error instanceof Error) {
-    return JSON.stringify({ ...error, name: error.name, message: error.message }, null, 2);
-  }
-  return String(error);
+  if (error instanceof Error) return toJson({ name: error.name, message: error.message });
+  return describeError(error);
 }
 
-export default function App() {
+/**
+ * The console, as `ContentView` and `SDKTestActivity` of the native demos: a button for each call
+ * and what it answered as JSON, without secrets (`toJson` hides the payment secret and the
+ * customer's e-mail and phone). The names of the buttons and fields are what the coordination's test
+ * scripts tap: keep them.
+ */
+export function Console(props: { settings: DemoSettings; onClose: () => void }) {
+  const { settings, onClose } = props;
+  const palette = usePalette();
   const [paymentId, setPaymentId] = useState('');
   const [paymentSecret, setPaymentSecret] = useState('');
   const [session, setSession] = useState<PaymentSession | null>(null);
@@ -80,16 +85,38 @@ export default function App() {
   const [pair, setPair] = useState<PaymentSession[]>([]);
   // The checkout screen for the keyboard, focus and accessibility, shown instead of this one.
   const [keyboardCheckout, setKeyboardCheckout] = useState(false);
+  // Android's back from that screen returns here, not to the menu: registered after the app's own
+  // listener, this one is asked first, and the console with its handles stays mounted.
+  useEffect(() => {
+    if (!keyboardCheckout) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setKeyboardCheckout(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [keyboardCheckout]);
+
+  // Leaving the console closes the handles it holds; the native session closes with the last one.
+  const held = useRef<PaymentSession[]>([]);
+  useEffect(() => {
+    held.current = [session, checkoutHandle, ...pair].filter((h): h is PaymentSession => !!h);
+  }, [session, checkoutHandle, pair]);
+  useEffect(
+    () => () => {
+      for (const handle of held.current) handle.close().catch(() => {});
+    },
+    []
+  );
 
   // The output never shows the payment secret: no call returns it, and it is never printed.
   const run = (label: string, call: () => unknown) => async () => {
     setOutput(`${label}…`);
     try {
       const result = await call();
-      setOutput(`${label}: OK\n${JSON.stringify(result ?? null, null, 2)}`);
+      setOutput(`${label}: OK\n${toJson(result)}`);
     } catch (error) {
       setOutput(
-        `${label}: ${error instanceof GopayError ? 'GopayError' : 'error'}\n${describeError(error)}`
+        `${label}: ${error instanceof GopayError ? 'GopayError' : 'error'}\n${errorJson(error)}`
       );
     }
   };
@@ -102,6 +129,22 @@ export default function App() {
 
   const buttons: [string, () => Promise<void>][] = [
     ['initialize', run('initialize', () => GopaySDK.initialize(config))],
+    [
+      'create payment (simulator)',
+      // What the merchant's server does; the pair goes into the fields, the secret stays hidden.
+      run('create payment (simulator)', async () => {
+        const amount = chargedAmount(settings);
+        const created = await createPayment(amount, 'CZK');
+        setPaymentId(created.paymentId);
+        setPaymentSecret(created.paymentSecret);
+        return {
+          paymentId: created.paymentId,
+          amount,
+          currency: 'CZK',
+          paymentSecret: 'filled in',
+        };
+      }),
+    ],
     [
       'initialize (customLocales xx)',
       run('initialize (customLocales xx)', () =>
@@ -212,117 +255,110 @@ export default function App() {
     ],
   ];
 
-  // The keyboard checkout replaces the main screen: its card form unmounts (the card is wiped) and so
+  // The keyboard checkout replaces the console: its card form unmounts (the card is wiped) and so
   // does a mounted Strict Mode checkout (it closes its handle); closing this screen mounts them again.
   if (keyboardCheckout) {
     return (
-      <View style={styles.safe}>
+      <View style={[styles.safe, { backgroundColor: palette.canvas }]}>
         <KeyboardCheckout config={config} onClose={() => setKeyboardCheckout(false)} />
       </View>
     );
   }
 
+  const input = [styles.input, { borderColor: palette.line, color: palette.ink }];
+  const small = [styles.small, { color: palette.inkMuted }];
+  const button = [styles.button, { backgroundColor: palette.callButton }];
+  const buttonText = [styles.buttonText, { color: palette.onButton }];
+  const outputStyle = [styles.output, { color: palette.ink, backgroundColor: palette.surface }];
+
   return (
-    <View style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <Text style={styles.label}>Native GoPay SDK</Text>
-        <Text testID="sdk-version" style={styles.version}>
-          {GopaySDK.version}
-        </Text>
-        <Text style={styles.small}>{GopaySDK.chargeReturnUrl}</Text>
-        <Pressable
-          testID="keyboard checkout"
-          style={[styles.button, styles.screenButton]}
-          onPress={() => setKeyboardCheckout(true)}>
-          <Text style={styles.buttonText}>keyboard checkout</Text>
-        </Pressable>
-        <Text style={styles.small}>
-          sandbox, clientId {config.clientId ? 'set' : 'missing'}, shareableKey{' '}
-          {config.shareableKey ? 'set' : 'missing'}
-        </Text>
+    <Screen testID="console">
+      <Header title="Developer console" onBack={onClose} />
+      <Text style={[styles.label, { color: palette.inkMuted }]}>Native GoPay SDK</Text>
+      <Text testID="sdk-version" style={[styles.version, { color: palette.ink }]}>
+        {GopaySDK.version}
+      </Text>
+      <Text style={small}>{GopaySDK.chargeReturnUrl}</Text>
+      <EnvironmentBadge />
+      <Text style={small}>
+        {DemoConfig.environment}, clientId {config.clientId ? 'set' : 'missing'}, shareableKey{' '}
+        {config.shareableKey ? 'set' : 'missing'}, simulator{' '}
+        {DemoConfig.credentials.clientSecret && DemoConfig.credentials.goid ? 'set' : 'missing'}
+      </Text>
+      <Pressable
+        testID="keyboard checkout"
+        style={[button, styles.screenButton]}
+        onPress={() => setKeyboardCheckout(true)}>
+        <Text style={buttonText}>keyboard checkout</Text>
+      </Pressable>
 
-        <TextInput
-          testID="payment-id"
-          style={styles.input}
-          placeholder="paymentId"
-          autoCapitalize="none"
-          autoCorrect={false}
-          value={paymentId}
-          onChangeText={setPaymentId}
-        />
-        <TextInput
-          testID="payment-secret"
-          style={styles.input}
-          placeholder="paymentSecret"
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry
-          value={paymentSecret}
-          onChangeText={setPaymentSecret}
-        />
-        <Text style={styles.small}>Session handle: {session ? session.paymentId : 'none'}</Text>
+      <TextInput
+        testID="payment-id"
+        style={input}
+        placeholder="paymentId"
+        placeholderTextColor={palette.placeholder}
+        autoCapitalize="none"
+        autoCorrect={false}
+        value={paymentId}
+        onChangeText={setPaymentId}
+      />
+      <TextInput
+        testID="payment-secret"
+        style={input}
+        placeholder="paymentSecret"
+        placeholderTextColor={palette.placeholder}
+        autoCapitalize="none"
+        autoCorrect={false}
+        secureTextEntry
+        value={paymentSecret}
+        onChangeText={setPaymentSecret}
+      />
+      <Text style={small}>Session handle: {session ? session.paymentId : 'none'}</Text>
 
-        <View style={styles.buttons}>
-          {buttons.map(([title, onPress]) => (
-            <Pressable key={title} testID={title} style={styles.button} onPress={onPress}>
-              <Text style={styles.buttonText}>{title}</Text>
-            </Pressable>
-          ))}
-        </View>
+      <View style={styles.buttons}>
+        {buttons.map(([title, onPress]) => (
+          <Pressable key={title} testID={title} style={button} onPress={onPress}>
+            <Text style={buttonText}>{title}</Text>
+          </Pressable>
+        ))}
+      </View>
 
-        {checkout && (
-          <StrictMode>
-            <Checkout
-              paymentId={checkout.paymentId}
-              paymentSecret={checkout.paymentSecret}
-              log={logCheckout}
-              onHandle={setCheckoutHandle}
-            />
-          </StrictMode>
-        )}
-        {/* In Strict Mode, so that a double effect run of the form would show. */}
+      {checkout && (
         <StrictMode>
-          <CardFormCheckout output={setOutput} session={session} />
+          <Checkout
+            paymentId={checkout.paymentId}
+            paymentSecret={checkout.paymentSecret}
+            log={logCheckout}
+            onHandle={setCheckoutHandle}
+          />
         </StrictMode>
+      )}
+      {/* In Strict Mode, so that a double effect run of the form would show. */}
+      <StrictMode>
+        <CardFormCheckout output={setOutput} session={session} />
+      </StrictMode>
 
-        <Text style={styles.small}>Two starts: {pair.length} handle(s) kept</Text>
-        <Text testID="checkout-log" selectable style={styles.output}>
-          {checkoutLog.length ? checkoutLog.join('\n') : 'checkout log: empty'}
-        </Text>
+      <Text style={small}>Two starts: {pair.length} handle(s) kept</Text>
+      <Text testID="checkout-log" selectable style={outputStyle}>
+        {checkoutLog.length ? checkoutLog.join('\n') : 'checkout log: empty'}
+      </Text>
 
-        <Text testID="output" selectable style={styles.output}>
-          {output}
-        </Text>
-      </ScrollView>
-    </View>
+      <Text testID="output" selectable style={outputStyle}>
+        {output || 'output: empty'}
+      </Text>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#fff' },
-  container: { padding: 16, paddingTop: 48 },
-  label: { fontSize: 14, color: '#555' },
+  safe: { flex: 1 },
+  label: { fontSize: 14 },
   version: { fontSize: 28, fontWeight: '600' },
-  small: { fontSize: 12, color: '#555', marginTop: 4 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#ccc',
-    borderRadius: 6,
-    padding: 8,
-    marginTop: 8,
-  },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
-  button: {
-    backgroundColor: '#1f4bff',
-    borderRadius: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-  },
-  buttonText: { color: '#fff', fontSize: 12 },
-  screenButton: { alignSelf: 'flex-start', marginTop: 8 },
-  output: {
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    fontSize: 11,
-    marginTop: 12,
-  },
+  small: { fontSize: 12 },
+  input: { borderWidth: 1, borderRadius: 6, padding: 8 },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  button: { borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10 },
+  buttonText: { fontSize: 12 },
+  screenButton: { alignSelf: 'flex-start' },
+  output: { fontFamily: monospace, fontSize: 11, padding: 8, borderRadius: 6 },
 });

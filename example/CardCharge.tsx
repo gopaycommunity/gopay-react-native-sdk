@@ -1,5 +1,4 @@
 import {
-  GopayError,
   GopaySDK,
   type ChallengePreference,
   type ChargePaymentResponse,
@@ -9,20 +8,14 @@ import {
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { tokenizeCard } from './MerchantBackendSimulator';
 import { describeError, describeJwe } from './describe';
+import { errorCallbackListeners } from './errorCallback';
+import { monospace, usePalette } from './palette';
 
 // A tool for checking the card and wallet charges through the bridge by hand, not a demo. Neither
 // the JWE nor the card token is ever shown: the JWE only by its length and parts, the token only as
 // "given" or "empty". The wallet's token never reaches JS.
-
-/** The lines of `errorCallback`, which the App's config passes to `initialize`. */
-const errorCallbackListeners = new Set<(line: string) => void>();
-
-/** The `errorCallback` of the example's config: every error goes to the charge log. */
-export function logErrorCallback(error: GopayError): void {
-  const line = `errorCallback: ${describeError(error)}`;
-  for (const listener of errorCallbackListeners) listener(line);
-}
 
 const PREFERENCES: (ChallengePreference | undefined)[] = [
   undefined,
@@ -44,6 +37,7 @@ const describeCharge = (charge: ChargePaymentResponse) =>
 
 export function CardCharge(props: { formId: string; session: PaymentSession | null }) {
   const { formId, session } = props;
+  const palette = usePalette();
   const [preference, setPreference] = useState<ChallengePreference | undefined>(undefined);
   const [mode, setMode] = useState<ThreeDSMode>('automatic');
   const [returnUrl, setReturnUrl] = useState('');
@@ -182,6 +176,20 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
         await awaitAndOutcome(handle);
       }),
     ],
+    [
+      // What a merchant's server does with a JWE to save the card; the token fills the field above.
+      'tokenize the card from the form (simulator)',
+      async () => {
+        try {
+          const jwe = await GopaySDK.submitCardForm(formId);
+          add(`submitCardForm: ${describeJwe(jwe)}`);
+          setCardToken(await tokenizeCard(jwe));
+          add('tokenizeCard: card token given');
+        } catch (error) {
+          add(`tokenize threw: ${describeError(error)}`);
+        }
+      },
+    ],
     ['awaitChargeState only', run('await', awaitAndOutcome)],
     ['isWalletAvailable', () => checkWallet()],
     // For checking what the call does where the wallet button stays hidden.
@@ -198,11 +206,14 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
   ];
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.title}>Card charge (session {session ? session.paymentId : 'none'})</Text>
+    <View style={[styles.section, { borderTopColor: palette.line }]}>
+      <Text style={[styles.title, { color: palette.ink }]}>
+        Card charge (session {session ? session.paymentId : 'none'})
+      </Text>
       <TextInput
         testID="card-token"
-        style={styles.input}
+        style={[styles.input, { borderColor: palette.line, color: palette.ink }]}
+        placeholderTextColor={palette.placeholder}
         placeholder="card token"
         autoCapitalize="none"
         autoCorrect={false}
@@ -212,7 +223,8 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
       />
       <TextInput
         testID="return-url"
-        style={styles.input}
+        style={[styles.input, { borderColor: palette.line, color: palette.ink }]}
+        placeholderTextColor={palette.placeholder}
         placeholder="returnUrl (empty: chargeReturnUrl)"
         autoCapitalize="none"
         autoCorrect={false}
@@ -221,12 +233,19 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
       />
       <View style={styles.buttons}>
         {buttons.map(([title, onPress]) => (
-          <Pressable key={title} testID={title} style={styles.button} onPress={onPress}>
-            <Text style={styles.buttonText}>{title}</Text>
+          <Pressable
+            key={title}
+            testID={title}
+            style={[styles.button, { backgroundColor: palette.chargeButton }]}
+            onPress={onPress}>
+            <Text style={[styles.buttonText, { color: palette.onButton }]}>{title}</Text>
           </Pressable>
         ))}
       </View>
-      <Text testID="charge-log" selectable style={styles.output}>
+      <Text
+        testID="charge-log"
+        selectable
+        style={[styles.output, { color: palette.ink, backgroundColor: palette.surface }]}>
         {log.length ? log.join('\n') : 'charge log: empty'}
       </Text>
     </View>
@@ -234,20 +253,11 @@ export function CardCharge(props: { formId: string; session: PaymentSession | nu
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: 16, borderTopWidth: 1, borderTopColor: '#ddd', paddingTop: 8 },
+  section: { marginTop: 16, borderTopWidth: 1, paddingTop: 8, gap: 8 },
   title: { fontSize: 14, fontWeight: '600' },
-  input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 6, padding: 8, marginTop: 8 },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
-  button: {
-    backgroundColor: '#a35200',
-    borderRadius: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-  },
-  buttonText: { color: '#fff', fontSize: 12 },
-  output: {
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    fontSize: 11,
-    marginTop: 8,
-  },
+  input: { borderWidth: 1, borderRadius: 6, padding: 8 },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  button: { borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10 },
+  buttonText: { fontSize: 12 },
+  output: { fontFamily: monospace, fontSize: 11, padding: 8, borderRadius: 6 },
 });

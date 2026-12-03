@@ -4,7 +4,7 @@
     "slug": "gopay-react-native-sdk-example",
     "version": "1.0.0",
     "orientation": "default",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "cz.gopay.reactnative.example"
     },

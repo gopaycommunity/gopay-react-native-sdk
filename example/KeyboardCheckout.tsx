@@ -17,8 +17,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError, describeJwe } from './describe';
+import { usePalette } from './palette';
 
 /** Its own id, so that it never meets the form of the main screen. */
 const FORM_ID = 'keyboard-checkout';
@@ -38,6 +40,12 @@ const next = <T,>(values: readonly T[], value: T) =>
  */
 export function KeyboardCheckout(props: { config: GopayConfig; onClose: () => void }) {
   const { config, onClose } = props;
+  const palette = usePalette();
+  // The safe area, as on the other screens; `insets` below is the scroll view's keyboard switch.
+  const safe = useSafeAreaInsets();
+  const ink = { color: palette.ink };
+  const muted = [styles.small, { color: palette.inkMuted }];
+  const input = [styles.input, { borderColor: palette.line, color: palette.ink }];
   // What the README recommends: the keyboard avoiding view on Android, the scroll view's own
   // keyboard insets on iOS.
   const [avoiding, setAvoiding] = useState(Platform.OS === 'android');
@@ -115,12 +123,20 @@ export function KeyboardCheckout(props: { config: GopayConfig; onClose: () => vo
   const content = (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[
+        styles.container,
+        {
+          paddingTop: safe.top + 12,
+          paddingBottom: safe.bottom + 24,
+          paddingLeft: safe.left + 16,
+          paddingRight: safe.right + 16,
+        },
+      ]}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={dismissMode}
       automaticallyAdjustKeyboardInsets={Platform.OS === 'ios' && insets}>
-      <Text style={styles.title}>Keyboard checkout</Text>
-      <Text style={styles.small}>
+      <Text style={[styles.title, ink]}>Keyboard checkout</Text>
+      <Text style={muted}>
         isRTL {String(I18nManager.isRTL)} · form valid: {String(isValid)}
       </Text>
       <View style={styles.buttons}>
@@ -128,9 +144,9 @@ export function KeyboardCheckout(props: { config: GopayConfig; onClose: () => vo
           <Pressable
             key={title}
             testID={`kc ${title}`}
-            style={[styles.button, styles.switch]}
+            style={[styles.button, { backgroundColor: palette.switchButton }]}
             onPress={onPress}>
-            <Text style={styles.buttonText}>
+            <Text style={[styles.buttonText, { color: palette.onButton }]}>
               {title}: {value}
             </Text>
           </Pressable>
@@ -138,27 +154,32 @@ export function KeyboardCheckout(props: { config: GopayConfig; onClose: () => vo
       </View>
       <View style={styles.buttons}>
         {buttons.map(([title, onPress]) => (
-          <Pressable key={title} testID={`kc ${title}`} style={styles.button} onPress={onPress}>
-            <Text style={styles.buttonText}>{title}</Text>
+          <Pressable
+            key={title}
+            testID={`kc ${title}`}
+            style={[styles.button, { backgroundColor: palette.callButton }]}
+            onPress={onPress}>
+            <Text style={[styles.buttonText, { color: palette.onButton }]}>{title}</Text>
           </Pressable>
         ))}
       </View>
-      <Text testID="kc output" style={styles.small}>
+      <Text testID="kc output" style={muted}>
         {output}
       </Text>
 
       {/* Content above the form, so that the form sits low on the screen as on a real checkout. */}
-      <View style={styles.summary}>
-        <Text style={styles.item}>Order summary</Text>
+      <View style={[styles.summary, { backgroundColor: palette.surface }]}>
+        <Text style={[styles.item, ink]}>Order summary</Text>
         {['Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5', 'Item 6', 'Shipping'].map((item) => (
-          <Text key={item} style={styles.row}>
+          <Text key={item} style={[styles.row, ink]}>
             {item}
           </Text>
         ))}
       </View>
       <TextInput
         testID="kc email"
-        style={styles.input}
+        style={input}
+        placeholderTextColor={palette.placeholder}
         placeholder="e-mail (a React Native field)"
         autoCapitalize="none"
         autoCorrect={false}
@@ -179,19 +200,23 @@ export function KeyboardCheckout(props: { config: GopayConfig; onClose: () => vo
         ) : replacement === 'autoFocus' ? (
           <TextInput
             testID="kc replacement"
-            style={styles.input}
+            style={input}
+            placeholderTextColor={palette.placeholder}
             placeholder="takes the focus (autoFocus)"
             autoFocus
           />
         ) : (
-          <Text style={styles.small}>form unmounted</Text>
+          <Text style={muted}>form unmounted</Text>
         )}
       </View>
 
-      <Pressable testID="kc pay" style={styles.pay} onPress={pay}>
-        <Text style={styles.payText}>Pay 100 CZK</Text>
+      <Pressable
+        testID="kc pay"
+        style={[styles.pay, { backgroundColor: palette.formButton }]}
+        onPress={pay}>
+        <Text style={[styles.payText, { color: palette.onButton }]}>Pay 100 CZK</Text>
       </Pressable>
-      <Text style={styles.small}>Text under the pay button.</Text>
+      <Text style={muted}>Text under the pay button.</Text>
     </ScrollView>
   );
 
@@ -210,30 +235,23 @@ export function KeyboardCheckout(props: { config: GopayConfig; onClose: () => vo
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   scroll: { flex: 1 },
-  container: { padding: 16, paddingTop: 56, paddingBottom: 32 },
+  container: { padding: 16 },
   title: { fontSize: 20, fontWeight: '600' },
-  small: { fontSize: 12, color: '#555', marginTop: 4 },
+  small: { fontSize: 12, marginTop: 4 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
-  button: {
-    backgroundColor: '#1f4bff',
-    borderRadius: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-  },
-  switch: { backgroundColor: '#37474f' },
-  buttonText: { color: '#fff', fontSize: 12 },
-  summary: { marginTop: 16, padding: 12, backgroundColor: '#f4f4f4', borderRadius: 8, gap: 4 },
+  button: { borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10 },
+  buttonText: { fontSize: 12 },
+  summary: { marginTop: 16, padding: 12, borderRadius: 8, gap: 4 },
   item: { fontSize: 16, fontWeight: '600' },
   row: { fontSize: 15, paddingVertical: 10 },
-  input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 6, padding: 10, marginTop: 16 },
+  input: { borderWidth: 1, borderRadius: 6, padding: 10, marginTop: 16 },
   rtl: { direction: 'rtl' },
   form: { marginTop: 16 },
   pay: {
     marginTop: 16,
-    backgroundColor: '#0a7d32',
     borderRadius: 8,
     paddingVertical: 14,
     alignItems: 'center',
   },
-  payText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  payText: { fontSize: 16, fontWeight: '600' },
 });

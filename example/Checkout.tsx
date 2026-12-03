@@ -2,6 +2,7 @@ import {
   GopayError,
   GopaySDK,
   PaymentCardForm,
+  type CardMetadata,
   type PaymentCardFormTheme,
   type PaymentCardFormValidation,
   type PaymentSession,
@@ -10,7 +11,9 @@ import { useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CardCharge } from './CardCharge';
-import { describeError, describeJwe } from './describe';
+import { cardMetadataLine, describeError, describeJwe } from './describe';
+import { usePalette } from './palette';
+import { CardDetailsPanel } from './ui';
 
 /** The form's id, the same for the component and the three calls. */
 const CARD_FORM_ID = 'checkout';
@@ -67,7 +70,12 @@ export function Checkout(props: {
     };
   }, [paymentId, paymentSecret, log, onHandle]);
 
-  return <Text style={{ fontSize: 12, marginTop: 8 }}>Checkout mounted for {paymentId}</Text>;
+  const palette = usePalette();
+  return (
+    <Text style={{ fontSize: 12, marginTop: 8, color: palette.ink }}>
+      Checkout mounted for {paymentId}
+    </Text>
+  );
 }
 
 /**
@@ -131,6 +139,9 @@ export function CardFormCheckout(props: {
   session: PaymentSession | null;
 }) {
   const { output, session } = props;
+  const palette = usePalette();
+  // What the last `submitCardFormWithMetadata` found out about the card; null before the first.
+  const [metadata, setMetadata] = useState<{ value: CardMetadata | undefined } | null>(null);
   const [mounted, setMounted] = useState(true);
   const [customTheme, setCustomTheme] = useState(false);
   const [locale, setLocale] = useState<(typeof LOCALES)[number]>(undefined);
@@ -165,7 +176,8 @@ export function CardFormCheckout(props: {
       run('submitCardFormWithMetadata', async () => {
         const { encryptedPayload, cardMetadata } =
           await GopaySDK.submitCardFormWithMetadata(CARD_FORM_ID);
-        return `${describeJwe(encryptedPayload)}\ncardMetadata: ${JSON.stringify(cardMetadata ?? null, null, 2)}`;
+        setMetadata({ value: cardMetadata });
+        return `${describeJwe(encryptedPayload)}\n${cardMetadataLine(cardMetadata)}`;
       }),
     ],
     [
@@ -208,8 +220,8 @@ export function CardFormCheckout(props: {
   }
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.title}>Card form “{CARD_FORM_ID}”</Text>
+    <View style={[styles.section, { borderTopColor: palette.line }]}>
+      <Text style={[styles.title, { color: palette.ink }]}>Card form “{CARD_FORM_ID}”</Text>
       {mounted ? (
         <PaymentCardForm
           formId={CARD_FORM_ID}
@@ -230,9 +242,9 @@ export function CardFormCheckout(props: {
           }}
         />
       ) : (
-        <Text style={styles.small}>form unmounted</Text>
+        <Text style={[styles.small, { color: palette.inkMuted }]}>form unmounted</Text>
       )}
-      <Text testID="card-form-state" style={styles.small}>
+      <Text testID="card-form-state" style={[styles.small, { color: palette.inkMuted }]}>
         valid: {show(isValid)} · events: {events.join(', ') || 'none'}
       </Text>
       <View style={styles.buttons}>
@@ -240,9 +252,9 @@ export function CardFormCheckout(props: {
           <Pressable
             key={title}
             testID={title}
-            style={[styles.button, styles.switch]}
+            style={[styles.button, { backgroundColor: palette.switchButton }]}
             onPress={onPress}>
-            <Text style={styles.buttonText}>
+            <Text style={[styles.buttonText, { color: palette.onButton }]}>
               {title}: {value}
             </Text>
           </Pressable>
@@ -250,29 +262,28 @@ export function CardFormCheckout(props: {
       </View>
       <View style={styles.buttons}>
         {buttons.map(([title, onPress]) => (
-          <Pressable key={title} testID={title} style={styles.button} onPress={onPress}>
-            <Text style={styles.buttonText}>{title}</Text>
+          <Pressable
+            key={title}
+            testID={title}
+            style={[styles.button, { backgroundColor: palette.formButton }]}
+            onPress={onPress}>
+            <Text style={[styles.buttonText, { color: palette.onButton }]}>{title}</Text>
           </Pressable>
         ))}
       </View>
+      {metadata && <CardDetailsPanel metadata={metadata.value} />}
       <CardCharge formId={CARD_FORM_ID} session={session} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: 16, borderTopWidth: 1, borderTopColor: '#ddd', paddingTop: 8 },
+  section: { marginTop: 16, borderTopWidth: 1, paddingTop: 8, gap: 8 },
   title: { fontSize: 14, fontWeight: '600' },
   // The form's height is its own; the border shows that nothing is cut off.
   form: { borderWidth: 1, borderColor: '#f0a', marginTop: 8 },
-  small: { fontSize: 12, color: '#555', marginTop: 4 },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
-  button: {
-    backgroundColor: '#0a7d32',
-    borderRadius: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-  },
-  switch: { backgroundColor: '#37474f' },
-  buttonText: { color: '#fff', fontSize: 12 },
+  small: { fontSize: 12, marginTop: 4 },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  button: { borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10 },
+  buttonText: { fontSize: 12 },
 });
