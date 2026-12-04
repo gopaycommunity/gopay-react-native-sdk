@@ -1,4 +1,6 @@
-image: node:22
+# Node 22.23.5 here and in the Android example step, which installs it on its own image: change both
+# together.
+image: node:22.23.5
 
 definitions:
     caches:
@@ -6,16 +8,20 @@ definitions:
         npm: ~/.npm
     steps:
         - step: &checks
-              name: Lint, typecheck and test
+              name: Lint, typecheck, test and package
               caches:
                   - npm
               script:
                   - npm ci
                   # The typecheck also covers example/, which needs its own dependencies.
                   - npm ci --prefix example
-                  - npm run lint
+                  # eslint-config-universe reports everything as a warning, which alone fails nothing.
+                  - npm run lint -- --max-warnings 0
                   - npm run typecheck
                   - npm test -- --ci
+                  - npm run build
+                  # What npm would publish: every file of the package and nothing else.
+                  - node scripts/check-pack.mjs
         - step: &github-sync
               name: Sync to GitHub
               clone:
@@ -36,6 +42,8 @@ pipelines:
             - step: *checks
     branches:
         master:
+            - step: *checks
+            # Only after every check passed, as in the Android SDK.
             - step: *github-sync
     custom:
         github-sync:
