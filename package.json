@@ -68,6 +68,11 @@
     "preset": "jest-expo",
     "roots": [
       "<rootDir>/src"
+    ],
+    "collectCoverageFrom": [
+      "src/**/*.{ts,tsx}",
+      "!src/**/__tests__/**",
+      "app.plugin.js"
     ]
   },
   "commitlint": {

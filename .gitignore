@@ -17,6 +17,9 @@ build/
 *.tgz
 *.tsbuildinfo
 
+# Jest coverage (`npm test -- --coverage`), read by SonarCloud
+coverage/
+
 # Android
 .gradle/
 .cxx/

@@ -882,19 +882,22 @@ npm test
 ```
 
 Bitbucket Pipelines (`bitbucket-pipelines.yml`) runs two steps side by side on every pull request and every push
-to `master`, and syncs `master` to GitHub only after both passed:
+to `master`, then the SonarCloud analysis with its quality gate, and syncs `master` to GitHub only after all of them
+passed:
 
 - **Lint, typecheck, test and package** (`node:22`): the commands above, the lint failing on any warning, then
   `npm run build` and `node scripts/check-pack.mjs`, which fails when `npm pack` would publish a file outside the
   package (tests, `example/`) or leave out one it needs.
 - **Build the Android example** (`cimg/android:2025.04` with Node 22): a release build of `example/` for one ABI,
   without `example/.env.local`.
+- **sonar**: SonarCloud (`sonar-project.properties`) with the coverage of the Jest tests; the Kotlin and Swift of the
+  bridge are analysed but left out of the coverage.
 
 The same locally, from the repository root:
 
 ```bash
 npm ci && npm ci --prefix example
-npm run lint -- --max-warnings 0 && npm run typecheck && npm test -- --ci && npm run build && node scripts/check-pack.mjs
+npm run lint -- --max-warnings 0 && npm run typecheck && npm test -- --ci --coverage && npm run build && node scripts/check-pack.mjs
 cd example && npx expo prebuild --platform android --no-install
 cd android && ./gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```
