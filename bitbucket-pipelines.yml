@@ -6,6 +6,10 @@ definitions:
     caches:
         # npm ci deletes node_modules, so cache npm's download cache instead.
         npm: ~/.npm
+        # Only the downloaded dependencies and the wrapper's Gradle: all of ~/.gradle (transforms,
+        # build caches, daemon logs) would exceed the 1 GB limit, and such a cache is not saved.
+        gradle-modules: ~/.gradle/caches/modules-2
+        gradle-wrapper: ~/.gradle/wrapper
     steps:
         - step: &checks
               name: Lint, typecheck, test and package
@@ -22,6 +26,42 @@ definitions:
                   - npm run build
                   # What npm would publish: every file of the package and nothing else.
                   - node scripts/check-pack.mjs
+        - step: &android-example
+              name: Build the Android example
+              # The image of the Android SDK's tests (JDK 21, Android SDK), with Node added below.
+              image: cimg/android:2025.04
+              size: 2x
+              caches:
+                  - npm
+                  - gradle-modules
+                  - gradle-wrapper
+              script:
+                  # Node 22.23.5, as in the image of the checks at the top, checked against the
+                  # SHA-256 that nodejs.org publishes for it.
+                  - export NODE_VERSION=22.23.5
+                  - export NODE_SHA256=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8
+                  - curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz"
+                  - echo "$NODE_SHA256  /tmp/node.tar.xz" | sha256sum -c -
+                  - mkdir -p "$HOME/node" && tar -xJf /tmp/node.tar.xz -C "$HOME/node" --strip-components=1
+                  - export PATH="$HOME/node/bin:$PATH"
+                  - node --version
+                  # The image has CMake only on PATH, without Ninja, which the native build of
+                  # expo-modules-core needs. The SDK's CMake (the version AGP defaults to) has both.
+                  - sdkmanager --install "cmake;3.22.1" > /dev/null
+                  - npm ci
+                  - npm ci --prefix example
+                  # The example builds without example/.env.local: it then starts without a config.
+                  - cd example
+                  - npx expo prebuild --platform android --no-install
+                  - cd android
+                  # One ABI, four workers and Kotlin inside the Gradle process (no Kotlin daemon of
+                  # its own): with all four ABIs, or with one ABI and a Kotlin daemon, the build ran
+                  # out of the 8 GB of a 2x step in Docker. One ABI still compiles every native
+                  # source file. The release build keeps R8, as an app that uses the package has it.
+                  - >-
+                    ./gradlew app:assembleRelease --no-daemon --max-workers=4
+                    -PreactNativeArchitectures=arm64-v8a
+                    -Pkotlin.compiler.execution.strategy=in-process
         - step: &github-sync
               name: Sync to GitHub
               clone:
@@ -39,10 +79,14 @@ definitions:
 pipelines:
     pull-requests:
         '**':
-            - step: *checks
+            - parallel:
+                  - step: *checks
+                  - step: *android-example
     branches:
         master:
-            - step: *checks
+            - parallel:
+                  - step: *checks
+                  - step: *android-example
             # Only after every check passed, as in the Android SDK.
             - step: *github-sync
     custom:
