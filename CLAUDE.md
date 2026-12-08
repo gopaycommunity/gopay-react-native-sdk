@@ -151,7 +151,8 @@ coordination's backlog.
   `feat: expose the native SDK version GPMOB-162`.
 - Branches `feat/GPMOB-<n>-<slug>` from `master`. Bitbucket Pipelines runs lint, typecheck,
   tests, the package build, a build of the Android example and the SonarCloud analysis on
-  every pull request and on `master`, and mirrors `master` to GitHub
+  every pull request and on `master` (a pull request builds the example only when it touches
+  native or example files), and mirrors `master` to GitHub
   `gopaycommunity/gopay-react-native-sdk` after they pass. iOS is not built there.
 - Supported Expo: 58 (recommended) and 57 (minimum), i.e. the current one and one back. The
   package's devDependencies use the same React Native version as `example/`; mismatched

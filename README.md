@@ -889,7 +889,9 @@ passed:
   `npm run build` and `node scripts/check-pack.mjs`, which fails when `npm pack` would publish a file outside the
   package (tests, `example/`) or leave out one it needs.
 - **Build the Android example** (`cimg/android:2025.04` with Node 22): a release build of `example/` for one ABI,
-  without `example/.env.local`.
+  without `example/.env.local`. It takes about 18 minutes, so a pull request runs it only when it changes
+  `android/`, `example/`, `app.plugin.js`, `expo-module.config.json`, the package manifests or the pipeline itself;
+  `master` always builds.
 - **sonar**: SonarCloud (`sonar-project.properties`) with the coverage of the Jest tests; the Kotlin and Swift of the
   bridge are analysed but left out of the coverage.
 

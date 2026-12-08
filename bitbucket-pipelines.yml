@@ -106,7 +106,20 @@ pipelines:
         '**':
             - parallel:
                   - step: *checks
-                  - step: *android-example
+                  # The build takes about 18 minutes, so a pull request runs it only when it
+                  # touches what the build is made of. Master always builds.
+                  - step:
+                        <<: *android-example
+                        condition:
+                            changesets:
+                                includePaths:
+                                    - 'android/**'
+                                    - 'example/**'
+                                    - 'app.plugin.js'
+                                    - 'expo-module.config.json'
+                                    - 'package.json'
+                                    - 'package-lock.json'
+                                    - 'bitbucket-pipelines.yml'
             - step: *sonarcloud-analysis
     branches:
         master:
