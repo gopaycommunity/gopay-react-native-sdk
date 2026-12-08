@@ -1,5 +1,5 @@
 // Checks what `npm pack` would publish: every file the package needs, and nothing else (no tests,
-// no example, no .claude, no native build output). From the repository root:
+// no example, no .claude, no .github, no native build output). From the repository root:
 //
 //   node scripts/check-pack.mjs
 //
@@ -34,6 +34,8 @@ const forbidden = [
   /(^|\/)__mocks__\//,
   /\.(test|spec)\.tsx?$/,
   /\.tsbuildinfo$/,
+  // The GitHub workflows of the repository.
+  /(^|\/)\.github\//,
   // Native build output and dependencies of a developer's checkout (not build/ at the root).
   /^(ios|android)\/(.+\/)?(build|Pods|\.gradle|xcuserdata)\//,
 ];
