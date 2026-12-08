@@ -1,0 +1,151 @@
+# iOS build of the example app, which Bitbucket Pipelines cannot run: its runners are Linux.
+#
+# Runs on master only: pull requests live on Bitbucket and never reach this mirror, which gets
+# master only after the pipeline's checks passed, so this is a net after merge, not a PR gate.
+# Lint, typecheck, Jest and the package checks run in the pipeline and are not repeated here.
+# No secrets are needed: the example builds without example/.env.local and starts without a config.
+name: iOS build
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, and the run in progress is never cancelled. GitHub keeps at most one pending
+# run per group, so a newer push replaces a run that is still waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the iOS example
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      # CocoaPods fails without a UTF-8 locale.
+      LANG: en_US.UTF-8
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Node as in bitbucket-pipelines.yml: change both together.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.23.5
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example/package-lock.json
+
+      # What `pod install` downloads: the pods (CocoaPods' cache) and the prebuilt React Native core,
+      # its dependencies and Hermes (React Native's own cache). The lockfiles pin all of them.
+      # The GoPay iOS SDK comes through Swift Package Manager and is fetched by xcodebuild.
+      - name: Cache CocoaPods and React Native downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/Library/Caches/ReactNative
+          key: pods-${{ runner.os }}-${{ hashFiles('package-lock.json', 'example/package-lock.json') }}
+          restore-keys: pods-${{ runner.os }}-
+
+      # Xcode is not pinned: a pinned version breaks hard once the image drops it. The toolchain
+      # can change under us instead, so log what was used. Diagnostic only, allowed to fail.
+      - name: Toolchain
+        continue-on-error: true
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          pod --version
+          node --version
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix example
+
+      # Generates example/ios (not checked in) and runs `pod install`, which takes the package's
+      # podspec through autolinking.
+      - name: Prebuild the example
+        working-directory: example
+        run: npx expo prebuild --platform ios
+
+      # Release, so that the JS bundle is built too, as an app that uses the package has it. A
+      # generic simulator destination needs no simulator, one architecture is enough to compile
+      # every source file, and a simulator build needs no signing. The workspace and the scheme are
+      # named after the app's name in example/app.json.
+      - name: Build the example for the simulator
+        working-directory: example/ios
+        run: |
+          set -o pipefail
+          mkdir -p "$GITHUB_WORKSPACE/ios-build"
+          xcodebuild build \
+            -workspace GoPayRNSDKExample.xcworkspace \
+            -scheme GoPayRNSDKExample \
+            -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$GITHUB_WORKSPACE/ios-build/xcodebuild.log"
+
+      # The tests of the bridge's iOS side (GPMOB-174) go here, after the build.
+
+      - name: Upload the build log
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-build
+          path: ios-build
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Run notifications only reach whoever triggered the run, and a mirror sync triggers it here, so
+  # a failure opens an issue instead, which notifies everyone watching the repository. Only master
+  # runs report, since the issue title names master.
+  notify:
+    name: Failure issue
+    needs: [build]
+    if: always() && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: 'CI: iOS build failed on master'
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      SHA: ${{ github.sha }}
+      # Anything but success in every job counts as a failure: a timed-out or cancelled job, so a
+      # hang is reported too, and a job GitHub dropped before it ran (`skipped`), which otherwise
+      # closed the issue with "Passed on master" although nothing had been built.
+      FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+
+    steps:
+      - name: Open, update or close the failure issue
+        shell: bash
+        run: |
+          short="${SHA:0:7}"
+          gh label create ci-failure --color B60205 \
+            --description 'Opened by CI when a workflow fails' --force
+          issues=$(gh issue list --label ci-failure --state open --limit 100 \
+            --json number,title --jq '.[] | select(.title == env.TITLE) | .number')
+
+          if [ "$FAILED" = "true" ]; then
+            issue=$(head -n 1 <<< "$issues")
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --body "Failed again at $short. Run: $RUN_URL"
+            else
+              gh issue create --title "$TITLE" --label ci-failure \
+                --body "The iOS build of the example failed on master at $short. Run: $RUN_URL"
+            fi
+          else
+            for issue in $issues; do
+              gh issue close "$issue" --comment "Passed on master at $short. Run: $RUN_URL"
+            done
+          fi
