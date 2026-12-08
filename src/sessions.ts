@@ -198,6 +198,9 @@ function closeIfPutOff(paymentId: string, slot: Slot): void {
   }
 }
 
+/** What one round of `obtainSession` answers when `closeAllPaymentSessions` overlapped it. */
+const ASK_AGAIN = Symbol('ask again');
+
 /**
  * A handle on the native session of `paymentId`. Asks the native SDK whether it has the session;
  * when it has not, `start` (if given) starts it, and without `start` the answer is null.
@@ -211,39 +214,52 @@ export async function obtainSession(
   let handle: PaymentSession | null = null;
   try {
     for (;;) {
-      const generation = closeAllGeneration;
-      const handedOut = slot.handedOut;
-      await closingAll;
-      await slot.closing;
-      // Neither bridge answers `hasPaymentSession` with an SDK error (iOS looks in its registry,
-      // Android checks `isInitialized` first). If it ever did, after a start of this call that
-      // `closeAllPaymentSessions` overlapped, the session that start opened would stay open
-      // without a handle until `closeAllPaymentSessions` or the next start and close of it.
-      const exists = unwrap(await NativeGopay.hasPaymentSession(paymentId));
-      // closeAllPaymentSessions began meanwhile: the answer may be about a session it closed.
-      if (generation !== closeAllGeneration) continue;
-      if (!exists) {
-        // The session JS had handles on is gone, closed by an `initialize` with another
-        // connection for one, unless another call has given out a handle meanwhile.
-        if (slot.handedOut === handedOut) retire(slot);
-        if (!start) return null;
-        const envelope = await start();
-        if (generation !== closeAllGeneration) {
-          // closeAllPaymentSessions may have closed what this start opened: ask again. A start
-          // that failed for any reason other than that fails as it is.
-          if (!isAlreadyStarted(envelope)) unwrap(envelope);
-          continue;
-        }
-        if (!isAlreadyStarted(envelope)) unwrap(envelope);
+      const answer = await obtainOnce(paymentId, slot, start);
+      if (answer !== ASK_AGAIN) {
+        handle = answer;
+        return handle;
       }
-      handle = handOut(paymentId, slot);
-      return handle;
     }
   } finally {
     slot.pending -= 1;
     if (!handle) closeIfPutOff(paymentId, slot);
     tidy(paymentId, slot);
   }
+}
+
+/**
+ * One round of `obtainSession`: a handle, null (no session and no `start`), or `ASK_AGAIN` when
+ * `closeAllPaymentSessions` began meanwhile and the answer may be about a session it closed.
+ */
+async function obtainOnce(
+  paymentId: string,
+  slot: Slot,
+  start?: () => Promise<Envelope<string>>
+): Promise<PaymentSession | null | typeof ASK_AGAIN> {
+  const generation = closeAllGeneration;
+  const handedOut = slot.handedOut;
+  await closingAll;
+  await slot.closing;
+  // Neither bridge answers `hasPaymentSession` with an SDK error (iOS looks in its registry,
+  // Android checks `isInitialized` first). If it ever did, after a start of this call that
+  // `closeAllPaymentSessions` overlapped, the session that start opened would stay open
+  // without a handle until `closeAllPaymentSessions` or the next start and close of it.
+  const exists = unwrap(await NativeGopay.hasPaymentSession(paymentId));
+  // closeAllPaymentSessions began meanwhile: the answer may be about a session it closed.
+  if (generation !== closeAllGeneration) return ASK_AGAIN;
+  if (!exists) {
+    // The session JS had handles on is gone, closed by an `initialize` with another
+    // connection for one, unless another call has given out a handle meanwhile.
+    if (slot.handedOut === handedOut) retire(slot);
+    if (!start) return null;
+    const envelope = await start();
+    // A start that failed for any reason other than an existing session fails as it is, also
+    // when closeAllPaymentSessions overlapped it.
+    if (!isAlreadyStarted(envelope)) unwrap(envelope);
+    // closeAllPaymentSessions may have closed what this start opened: ask again.
+    if (generation !== closeAllGeneration) return ASK_AGAIN;
+  }
+  return handOut(paymentId, slot);
 }
 
 /**
