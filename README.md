@@ -907,6 +907,25 @@ cd android && ./gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a
 The pipeline builds the example without `example/.env.local`. A local build takes that file when it is there and
 puts its values, the client secret included, into the APK.
 
+Bitbucket cannot build for iOS, so the GitHub mirror does: after every sync of `master`, the workflow
+`.github/workflows/ios-build.yml` builds `example/` in Release for the iOS simulator on a macOS runner (`macos-26`,
+Node 22.23.5 as in the Bitbucket pipeline, Xcode not pinned and logged), without `example/.env.local` and without
+signing. It is a net after merge, not a check of pull requests, which never reach the mirror. When the build fails,
+the workflow opens an issue labelled `ci-failure` (or comments on the open one), which notifies everyone watching the
+repository, and closes it when a later run passes. It can also be started by hand from the Actions tab. The workflow needs no secrets; the
+default token only reads, and only its `notify` job may write issues.
+
+The same locally on a Mac, from the repository root (`LANG=en_US.UTF-8`, or CocoaPods fails):
+
+```bash
+npm ci && npm ci --prefix example
+cd example && LANG=en_US.UTF-8 npx expo prebuild --platform ios
+cd ios && xcodebuild build -workspace GoPayRNSDKExample.xcworkspace -scheme GoPayRNSDKExample -configuration Release -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+```
+
+Run it from a clean clone, or prebuild with `--clean`: an `example/ios` from an older prebuild may build where a new
+one does not. A local build takes `example/.env.local` when it is there, as on Android.
+
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) with a Jira reference,
 for example `feat: expose the native SDK version GPMOB-162`. A commit hook checks them.
 
