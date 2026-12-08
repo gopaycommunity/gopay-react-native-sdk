@@ -37,8 +37,14 @@ function merchantIdentifiers(value) {
 
 /** The entitlement's Merchant IDs with `ids` added after them, each once. */
 function withMerchantIdentifiers(existing, ids) {
-  const current = Array.isArray(existing) ? existing : existing === undefined ? [] : [existing];
-  return [...new Set([...current, ...ids])];
+  return [...new Set([...asList(existing), ...ids])];
+}
+
+/** An entitlement value as a list: an array as it is, a single value in one, none as empty. */
+function asList(value) {
+  if (Array.isArray(value)) return value;
+  if (value === undefined) return [];
+  return [value];
 }
 
 function withGopay(config, props) {
