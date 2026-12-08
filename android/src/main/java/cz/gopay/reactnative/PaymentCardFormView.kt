@@ -249,31 +249,39 @@ class PaymentCardFormView(context: Context, appContext: AppContext) : ExpoView(c
     val root = rootView as? ViewGroup
     if ((heldFocus || composeView.hasFocus()) && root != null && root !== this) {
       heldFocus = false
-      val focusability = root.descendantFocusability
-      root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-      val tree = root.viewTreeObserver
-      var blocked = true
-      lateinit var unblock: ViewTreeObserver.OnGlobalFocusChangeListener
-      val restore = {
-        if (blocked) {
-          blocked = false
-          if (root.descendantFocusability == ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
-            root.descendantFocusability = focusability
-          }
-        }
-        if (tree.isAlive) tree.removeOnGlobalFocusChangeListener(unblock)
-      }
-      unblock = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> restore() }
-      tree.addOnGlobalFocusChangeListener(unblock)
-      root.post {
-        restore()
-        if (root.findFocus() == null) {
-          val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-          imm?.hideSoftInputFromWindow(root.windowToken, 0)
-        }
-      }
+      letFocusGo(root)
     }
     super.onDetachedFromWindow()
+  }
+
+  /**
+   * Blocks the descendants of [root] until the window reports that no view took the focus, or until
+   * the next turn of the main loop, then closes the keyboard unless a field has the focus.
+   */
+  private fun letFocusGo(root: ViewGroup) {
+    val focusability = root.descendantFocusability
+    root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+    val tree = root.viewTreeObserver
+    var blocked = true
+    lateinit var unblock: ViewTreeObserver.OnGlobalFocusChangeListener
+    val restore = {
+      if (blocked) {
+        blocked = false
+        if (root.descendantFocusability == ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+          root.descendantFocusability = focusability
+        }
+      }
+      if (tree.isAlive) tree.removeOnGlobalFocusChangeListener(unblock)
+    }
+    unblock = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> restore() }
+    tree.addOnGlobalFocusChangeListener(unblock)
+    root.post {
+      restore()
+      if (root.findFocus() == null) {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(root.windowToken, 0)
+      }
+    }
   }
 
   /** Where Compose creates the window recomposer: the child of `android.R.id.content`, else the root. */
