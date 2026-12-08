@@ -164,7 +164,7 @@ function retire(slot: Slot): void {
 
 /** A new handle on the slot's native session, which exists. */
 function handOut(paymentId: string, slot: Slot): PaymentSession {
-  if (!slot.entry) slot.entry = { handles: 0, alive: true };
+  slot.entry ??= { handles: 0, alive: true };
   slot.entry.handles += 1;
   slot.handedOut += 1;
   const handle = new PaymentSessionHandle(paymentId);
@@ -192,7 +192,7 @@ function closeNative(paymentId: string, slot: Slot): Promise<Envelope<null>> {
 
 /** Closes the native session when its last handle closed while calls were pending. */
 function closeIfPutOff(paymentId: string, slot: Slot): void {
-  if (slot.pending === 0 && slot.entry && slot.entry.handles === 0) {
+  if (slot.pending === 0 && slot.entry?.handles === 0) {
     // Nobody waits for this close, so its answer goes nowhere.
     closeNative(paymentId, slot).catch(ignore);
   }
@@ -370,7 +370,7 @@ class PaymentSessionHandle implements PaymentSession {
     entry.handles -= 1;
     if (entry.handles > 0) return;
     const slot = slots.get(this.paymentId);
-    if (!slot || slot.entry !== entry) return;
+    if (slot?.entry !== entry) return;
     // A start or get is asking the native SDK: the last of them closes the session if it ends
     // without a handle. That put-off close has nobody to report to, so if it fails, it fails
     // silently and the native session stays open.

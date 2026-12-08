@@ -212,11 +212,11 @@ export const GOPAY_LOCALE_STRINGS_KEYS = [
   'requiredErrorMessage',
 ] as const satisfies readonly (keyof GopayLocaleStrings)[];
 
-const PAYMENT_CARD_FORM_VALIDATIONS: readonly PaymentCardFormValidation[] = [
+const PAYMENT_CARD_FORM_VALIDATIONS: ReadonlySet<PaymentCardFormValidation> = new Set([
   'hidden',
   'live',
   'onSubmit',
-];
+]);
 
 /** Warnings already given, so a re-render or Strict Mode does not repeat them. */
 const warned = new Set<string>();
@@ -383,7 +383,7 @@ function localeLanguages(code: string): [android: string, ios: string] {
 /** The validation display, or `undefined` (the native default) with a warning for another value. */
 export function sanitizeValidation(validation: unknown): PaymentCardFormValidation | undefined {
   if (validation === undefined || validation === null) return undefined;
-  if (PAYMENT_CARD_FORM_VALIDATIONS.includes(validation as PaymentCardFormValidation)) {
+  if (PAYMENT_CARD_FORM_VALIDATIONS.has(validation as PaymentCardFormValidation)) {
     return validation as PaymentCardFormValidation;
   }
   warnOnce(

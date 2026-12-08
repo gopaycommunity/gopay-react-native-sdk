@@ -155,7 +155,7 @@ export const GopaySDK = Object.freeze({
       envelope = NativeGopay.initialize(native);
       if (!('error' in envelope)) {
         // The native SDK now calls this config's callback, or none.
-        for (const id of [...errorCallbacks.keys()]) {
+        for (const id of errorCallbacks.keys()) {
           if (id !== callbackId) errorCallbacks.delete(id);
         }
       }

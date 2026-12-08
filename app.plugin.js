@@ -50,7 +50,7 @@ function asList(value) {
 function withGopay(config, props) {
   const options = props ?? {};
   if (typeof options !== 'object' || Array.isArray(options)) {
-    throw new Error(`${pkg.name}: the plugin's options must be an object`);
+    throw new TypeError(`${pkg.name}: the plugin's options must be an object`);
   }
   // A misspelt option would otherwise set nothing without a word.
   for (const key of Object.keys(options)) {

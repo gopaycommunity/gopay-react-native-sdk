@@ -172,7 +172,7 @@ export function PaymentCardForm({
   onValidityChange,
   submitAttempted,
   onSubmitAttemptedChange,
-}: PaymentCardFormProps) {
+}: Readonly<PaymentCardFormProps>) {
   const [measuredHeight, setMeasuredHeight] = useState<number>();
   const onFormHeightChange = useCallback(
     (event: NativeSyntheticEvent<{ height: number }>) =>
