@@ -15,6 +15,9 @@ payment sessions (reading the payment, its outcome, the charge and the QR paymen
 form with its theme, languages and validation, which turns the card into a JWE, charges a card (a JWE or a card
 token) with 3DS, and pays with the device's wallet, Apple Pay or Google Pay.
 
+The package has a version of its own, independent of the native SDKs: the native version it stands on is the one in
+brackets above (`gopayNativeSdkVersion` in `package.json`), and `CHANGELOG.md` says when it changed.
+
 ---
 
 ## Requirements
@@ -928,6 +931,51 @@ one does not. A local build takes `example/.env.local` when it is there, as on A
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) with a Jira reference,
 for example `feat: expose the native SDK version GPMOB-162`. A commit hook checks them.
+
+### Releasing
+
+A release is one manual step on Bitbucket, as in the native SDKs; nothing is published from a developer's machine
+and no npm token exists anywhere. The one exception is the very first version: the package's owner creates the
+package on npm once by hand, because a trusted publisher can be set up only for a package that exists.
+
+1. **Bitbucket.** In the pipeline of the newest commit on `master`, after its checks and its sync passed, someone
+   with write access starts the manual step **release**. semantic-release
+   ([`release.config.js`](release.config.js)) computes the version from the commit types since the last tag (`fix`
+   a patch, `feat` a minor, a breaking change a major; `docs`, `ci`, `refactor` and the like release nothing),
+   writes it into `package.json` and `package-lock.json`, writes `CHANGELOG.md`, commits them as
+   `chore(release): X.Y.Z [skip ci]` and tags that commit `X.Y.Z`. It publishes nothing. In the pipeline of an older
+   commit it releases nothing.
+2. **Sync release to GitHub** pushes the release commit to `master` on the mirror and the tag on its own
+   ([`scripts/publish-wait.sh`](scripts/publish-wait.sh)), then waits until npm has the version and fails when it
+   does not come, or earlier when the run on GitHub failed or did not publish. Only the release commit this pipeline
+   made goes out; a newer `master` waits for its own pipeline. When the step released nothing, it checks that npm
+   has the newest release tag.
+3. **GitHub.** The tag starts [`npm-publish.yml`](.github/workflows/npm-publish.yml): a `build` job checks out the
+   tag, checks that `package.json` has its version, builds, runs `scripts/check-pack.mjs` and packs the `.tgz`; a
+   `publish` job in the environment `npm` publishes that `.tgz` with trusted publishing (OIDC, with provenance). It
+   never publishes over a version that is on npm already, and never moves `latest` back to a lower version. After
+   it, [`github-release.yml`](.github/workflows/github-release.yml) creates the GitHub release with the version's
+   section of `CHANGELOG.md`, or opens a `ci-failure` issue when it cannot.
+
+The publish is **armed** by the repository variable `GOPAY_NPM_PUBLISH` on the mirror. Until it is `true`, a run
+builds and checks the package, leaves the `.tgz` as an artifact of the run and says in a warning that it published
+nothing; the Bitbucket step then fails, because the run's publish job did not run and npm does not have the
+version.
+
+**Dry run.** On the mirror, Actions → *Publish to npm* → *Run workflow*, any tag `X.Y.Z` with *dry run* checked
+(the default) builds, checks and packs the package and runs `npm publish --dry-run` without the registry. It can
+run from any branch or tag and publishes nothing.
+
+**After a failed publish** (the Bitbucket step **Sync release to GitHub** is red): read the run it links. When the
+cause is fixed on the mirror (the environment, the trusted publisher, the variable, an outage of npm), start
+*Publish to npm* by hand: under *Use workflow from* pick the **tag** `X.Y.Z`, enter the same tag, uncheck *dry run*.
+The environment `npm` deploys only from a tag, and it is matched against the ref the run started from, so a run
+from `master` is refused. A run by hand takes the workflow as it is in that tag, so a mistake in the workflow itself
+is fixed only by a new release. Running the Bitbucket step again publishes nothing, since the mirror has the tag
+already and a tag pushed again starts nothing; once npm has the version, it passes. A publish started by hand gets
+no GitHub release by itself: run *GitHub release* by hand with the tag afterwards. When the cause is in the code, fix
+it with a `fix:` commit, which releases the next patch; a published version is never changed. To publish an older
+version without moving `latest`, run the workflow from its tag with another dist-tag, for example `legacy`.
 
 ## License
 
