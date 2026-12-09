@@ -36,6 +36,11 @@ const forbidden = [
   /\.tsbuildinfo$/,
   // The GitHub workflows of the repository.
   /(^|\/)\.github\//,
+  // The release: CHANGELOG.md stays in the repository and in the GitHub release of each version
+  // (npm adds it only when `files` names it), release.config.js and the scripts are the pipeline's.
+  /^CHANGELOG\.md$/,
+  /^release\.config\.js$/,
+  /^scripts\//,
   // Native build output and dependencies of a developer's checkout (not build/ at the root).
   /^(ios|android)\/(.+\/)?(build|Pods|\.gradle|xcuserdata)\//,
 ];

@@ -37,6 +37,9 @@
     "url": "https://github.com/gopaycommunity/gopay-react-native-sdk/issues"
   },
   "homepage": "https://github.com/gopaycommunity/gopay-react-native-sdk#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "author": "GoPay s.r.o.",
   "license": "MIT",
   "peerDependencies": {
