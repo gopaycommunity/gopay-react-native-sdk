@@ -100,6 +100,76 @@ definitions:
                       git push github master --force-with-lease
                       git push github --tags
                     fi
+        - step: &release
+              name: release
+              clone:
+                  # semantic-release reads every commit since the last tag, the first release all of
+                  # them, more than the 50 of the default clone.
+                  depth: full
+              script:
+                  - export REPO_URL=https://gopay-release-bot:$BITBUCKET_BOT_PUSH_TOKEN@bitbucket.org/$BITBUCKET_REPO_FULL_NAME.git
+                  - git remote set-url origin "$REPO_URL"
+                  # The same pinned set as the release step of the iOS and Android SDKs (what released
+                  # iOS 3.1.1), without @semantic-release/exec, which nothing here needs. Unpinned, npx
+                  # takes the newest of each, which can change the version number or the notes of a
+                  # release without a commit here. release.config.js says what each plugin does; it
+                  # publishes nothing.
+                  - >-
+                    npx
+                    -p semantic-release@25.0.9
+                    -p @semantic-release/commit-analyzer@13.0.1
+                    -p @semantic-release/release-notes-generator@14.1.1
+                    -p @semantic-release/npm@13.2.0
+                    -p @semantic-release/github@12.0.11
+                    -p conventional-changelog-angular@8.3.1
+                    -p conventional-changelog-writer@8.4.0
+                    -p conventional-commits-parser@6.4.0
+                    -p conventional-commits-filter@5.0.0
+                    -p @semantic-release/changelog@7.0.0
+                    -p @semantic-release/git@11.0.1
+                    semantic-release --repository-url "$REPO_URL"
+                  # What this step left on master: the release commit, or $BITBUCKET_COMMIT when
+                  # nothing was released. The release sync pushes exactly this, never a newer master.
+                  - git rev-parse HEAD > release-head
+              artifacts:
+                  - release-head
+        - step: &github-sync-release
+              name: Sync release to GitHub
+              clone:
+                  depth: full
+              script:
+                  - git fetch origin master --tags
+                  # Own line, so a missing artifact fails the step.
+                  - release_head=$(cat release-head)
+                  # Only the release commit the release step made on top of the commit this pipeline
+                  # checked, or nothing when it released nothing. A newer master is not pushed: its
+                  # own pipeline checks and syncs it.
+                  - |
+                    if [ "$release_head" = "$BITBUCKET_COMMIT" ]; then
+                      echo "Nothing was released in this pipeline, only older tags are synced"
+                    elif [ "$(git rev-parse "$release_head^")" != "$BITBUCKET_COMMIT" ] \
+                      || ! git log -1 --format=%s "$release_head" | grep -Eq '^chore\(release\): [0-9]+\.[0-9]+\.[0-9]+ \[skip ci\]$'; then
+                      echo "$release_head is not a release commit on top of $BITBUCKET_COMMIT, nothing is pushed"
+                      exit 1
+                    fi
+                  - git remote add github git@github.com:gopaycommunity/gopay-react-native-sdk.git || true
+                  - git fetch github
+                  # A fast-forward only, never a force: when master on GitHub already has the release
+                  # commit (a newer master synced first), it stays where it is.
+                  - |
+                    if [ "$release_head" != "$BITBUCKET_COMMIT" ]; then
+                      if git merge-base --is-ancestor "$release_head" github/master; then
+                        echo "master on GitHub already contains $release_head"
+                      else
+                        git push github "$release_head:refs/heads/master"
+                      fi
+                    fi
+                  # The release tag alone, which starts npm-publish.yml on the mirror, then waits until
+                  # npm has the version and fails when it does not come. When nothing was released, it
+                  # checks that npm has the newest release tag.
+                  - ./scripts/publish-wait.sh "$release_head"
+                  # Older tags the mirror lacks, only after the new one was published.
+                  - git push github --tags
 
 pipelines:
     pull-requests:
@@ -129,6 +199,13 @@ pipelines:
             - step: *sonarcloud-analysis
             # Only after every check passed, as in the Android SDK.
             - step: *github-sync
+            # Release by hand from the pipeline of the newest master commit, as in the native SDKs.
+            # semantic-release releases nothing from an older pipeline (master has moved on).
+            - step:
+                  <<: *release
+                  trigger: manual
+            # Sends the release commit and its tag, and waits for the publish on npm.
+            - step: *github-sync-release
     custom:
         github-sync:
             - step: *github-sync
