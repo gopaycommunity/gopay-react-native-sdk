@@ -41,6 +41,12 @@ const forbidden = [
   /^CHANGELOG\.md$/,
   /^release\.config\.js$/,
   /^scripts\//,
+  // The native tests of the bridge: the JVM tests beside android/src/main, the Swift package of
+  // ios-tests/, and any test file put under ios/, where the podspec would compile it into the pod
+  // of every app that uses the package.
+  /^android\/src\/(?!main\/)/,
+  /^ios-tests\//,
+  /^ios\/(.+\/)?(Tests?\/|[^/]*Tests?\.swift$|Package\.swift$)/,
   // Native build output and dependencies of a developer's checkout (not build/ at the root).
   /^(ios|android)\/(.+\/)?(build|Pods|\.gradle|xcuserdata)\//,
 ];

@@ -1,4 +1,5 @@
-# iOS build of the example app, which Bitbucket Pipelines cannot run: its runners are Linux.
+# iOS build of the example app and the tests of the bridge's Swift, which Bitbucket Pipelines cannot
+# run: its runners are Linux.
 #
 # Runs on master only: pull requests live on Bitbucket and never reach this mirror, which gets
 # master only after the pipeline's checks passed, so this is a net after merge, not a PR gate.
@@ -93,9 +94,22 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee "$GITHUB_WORKSPACE/ios-build/xcodebuild.log"
 
-      # The tests of the bridge's iOS side (GPMOB-174) go here, after the build.
+      # The XCTest cases of the bridge's Swift (ios-tests/): a Swift package of its own, which
+      # compiles the files of ios/ that need no Expo against the GoPay iOS SDK alone, the version of
+      # `gopayNativeSdkVersion`. It needs neither the pods nor the build above; it runs after it so
+      # that a failing build is reported first. The simulator is named as in the iOS SDK's workflow.
+      - name: Test the bridge
+        working-directory: ios-tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -scheme GopayBridgeTests-Package \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -testLanguage en \
+            -derivedDataPath "$RUNNER_TEMP/DerivedDataBridge" \
+            2>&1 | tee "$GITHUB_WORKSPACE/ios-build/bridge-tests.log"
 
-      - name: Upload the build log
+      - name: Upload the build and test logs
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
@@ -118,7 +132,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TITLE: 'CI: iOS build failed on master'
+      TITLE: 'CI: iOS build or bridge tests failed on master'
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       SHA: ${{ github.sha }}
       # Anything but success in every job counts as a failure: a timed-out or cancelled job, so a
@@ -142,7 +156,7 @@ jobs:
               gh issue comment "$issue" --body "Failed again at $short. Run: $RUN_URL"
             else
               gh issue create --title "$TITLE" --label ci-failure \
-                --body "The iOS build of the example failed on master at $short. Run: $RUN_URL"
+                --body "The iOS build of the example or the tests of the bridge failed on master at $short. Run: $RUN_URL"
             fi
           else
             for issue in $issues; do
