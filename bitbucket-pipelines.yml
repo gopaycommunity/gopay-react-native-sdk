@@ -60,6 +60,15 @@ definitions:
                   - cd example
                   - npx expo prebuild --platform android --no-install
                   - cd android
+                  # The JVM tests of the bridge's Kotlin (android/src/test), before the build so that
+                  # a broken converter fails within minutes. A Gradle run of their own, which ends
+                  # before the build starts: the test JVM never runs beside R8 and the native build,
+                  # which take nearly all of the step's memory. The module has unit tests for its
+                  # debug variant only, so this compiles the debug Kotlin of the module and of
+                  # expo-modules-core on top of what the release build compiles.
+                  - >-
+                    ./gradlew :gopaycz-gopay-react-native-sdk:testDebugUnitTest --no-daemon --max-workers=4
+                    -Pkotlin.compiler.execution.strategy=in-process
                   # One ABI, four workers and Kotlin inside the Gradle process (no Kotlin daemon of
                   # its own): with all four ABIs, or with one ABI and a Kotlin daemon, the build ran
                   # out of the 8 GB of a 2x step in Docker. One ABI still compiles every native
@@ -177,7 +186,8 @@ pipelines:
             - parallel:
                   - step: *checks
                   # The build takes about 18 minutes, so a pull request runs it only when it
-                  # touches what the build is made of. Master always builds.
+                  # touches what the build is made of, or one of the JS sources the JVM tests
+                  # of the bridge read (JsSources.kt). Master always builds.
                   - step:
                         <<: *android-example
                         condition:
@@ -190,6 +200,10 @@ pipelines:
                                     - 'package.json'
                                     - 'package-lock.json'
                                     - 'bitbucket-pipelines.yml'
+                                    - 'src/models.ts'
+                                    - 'src/cardForm.ts'
+                                    - 'src/envelope.ts'
+                                    - 'src/GopayError.ts'
             - step: *sonarcloud-analysis
     branches:
         master:
