@@ -335,10 +335,10 @@ class NativeAwaitChargeOptions : Record {
  * which the SDK refuses with `VALIDATION_007` as the iOS SDK does; a huge value is capped at
  * `Long.MAX_VALUE`.
  */
-private fun millis(value: Double): Long = if (value > 0) ceil(value).toLong() else value.toLong()
+internal fun millis(value: Double): Long = if (value > 0) ceil(value).toLong() else value.toLong()
 
 /** The SDK's `ChallengePreference` for its API value, or null for none. */
-private fun challengePreferenceOf(value: String?): ChallengePreference? =
+internal fun challengePreferenceOf(value: String?): ChallengePreference? =
   ChallengePreference.entries.firstOrNull { it.name == value }
 
 /** The result of [body], or the `GopaySDKException` it throws as data. Anything else is rethrown. */
@@ -349,7 +349,7 @@ internal inline fun envelope(body: () -> Any?): Map<String, Any?> = try {
 }
 
 /** Every field of the exception JS sees, as the envelope and the `onGopayError` event carry it. */
-private fun GopaySDKException.bridged(): Map<String, Any> = compact(
+internal fun GopaySDKException.bridged(): Map<String, Any> = compact(
   "code" to code,
   "message" to (message ?: code),
   "httpStatus" to httpStatus,
