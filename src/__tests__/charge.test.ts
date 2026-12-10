@@ -281,11 +281,12 @@ describe('awaitChargeState', () => {
   });
 
   it('is refused by both bridges for a threeDSMode other than the two, with VALIDATION_007', () => {
-    const swift = read(SWIFT_MODULE);
+    const swift = read('ios/Bridged.swift');
     const kotlin = read(KOTLIN_MODULE);
 
+    expect(read(SWIFT_MODULE)).toContain('threeDSMode: try ThreeDSMode(bridged: threeDSMode)');
     expect(swift).toMatch(
-      /case nil, "automatic": mode = \.automatic\s+case "manual": mode = \.manual\s+default:\s+throw GopaySDKError\(\s+\.validationInvalidInput/
+      /case nil, "automatic": self = \.automatic\s+case "manual": self = \.manual\s+default:\s+throw GopaySDKError\(\s+\.validationInvalidInput/
     );
     expect(kotlin).toMatch(
       /null, "automatic" -> ThreeDSMode\.AUTOMATIC\s+"manual" -> ThreeDSMode\.MANUAL\s+else -> throw GopaySDKException\(\s+code = GopayErrorCodes\.VALIDATION_INVALID_INPUT/

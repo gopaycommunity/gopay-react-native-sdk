@@ -234,7 +234,7 @@ describe('the native wallet functions', () => {
     const kotlin = body(KOTLIN_MODULE, 'sessionChargeWithWallet', 'sessionAwaitChargeState');
 
     expect(swift).toMatch(
-      /Envelope\.of \{\s+try await Self\.session\(paymentId\)\.chargeWithWallet\(\s+browserData: nil,\s+challengePreference: Self\.challengePreference\(challengePreference\)\s+\)\.bridged/
+      /Envelope\.of \{\s+try await Self\.session\(paymentId\)\.chargeWithWallet\(\s+browserData: nil,\s+challengePreference: bridgedChallengePreference\(challengePreference\)\s+\)\.bridged/
     );
     expect(kotlin).toMatch(
       /envelope \{\s+session\(paymentId\)\s+\.chargeWithWallet\(challengePreference = challengePreferenceOf\(challengePreference\)\)\s+\.bridged\(\)/

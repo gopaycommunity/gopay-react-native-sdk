@@ -259,12 +259,13 @@ describe('the native handle3dsVerification', () => {
   // Android refuses a redirectUrl by its start, iOS by the scheme of a URL. The iOS bridge hands
   // the SDK a URL it refuses for what only Android would refuse, and never throws a code itself.
   it('on iOS judges the redirectUrl by the rule of the Android SDK, and throws nothing itself', () => {
-    const source = read(SWIFT_MODULE);
-    const start = source.indexOf('private static func challengeUrl(');
-    const helper = source.slice(start, source.indexOf('\n  }\n', start));
+    // The helper lives beside the other conversions, in the file the iOS tests compile.
+    const source = read('ios/Bridged.swift');
+    const start = source.indexOf('func challengeUrl(');
+    const helper = source.slice(start, source.indexOf('\n}\n', start));
 
     expect(start).toBeGreaterThan(-1);
-    expect(body(SWIFT_MODULE)).toContain('redirectUrl: Self.challengeUrl(redirectUrl)');
+    expect(body(SWIFT_MODULE)).toContain('redirectUrl: challengeUrl(redirectUrl)');
     // Each branch whole, in its order: no URL, the start Android accepts, then the scheme only iOS
     // would accept. A condition turned round fails here.
     expect(helper).toMatch(
@@ -274,6 +275,6 @@ describe('the native handle3dsVerification', () => {
       /return scheme == "http" \|\| scheme == "https" \? unloadableChallengeUrl : url\s*$/
     );
     expect(helper).not.toContain('throw');
-    expect(source).toMatch(/static let unloadableChallengeUrl = URL\(string: "[A-Za-z]+"\)!/);
+    expect(source).toMatch(/let unloadableChallengeUrl = URL\(string: "[A-Za-z]+"\)!/);
   });
 });
