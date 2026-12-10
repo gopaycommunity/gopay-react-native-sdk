@@ -137,7 +137,7 @@ coordination's backlog.
   Android refuses a string that does not start with `http://` or `https://`, iOS a `URL` whose scheme is neither
   (`https:host` passes there). The iOS bridge judges the string by Android's rule and hands the SDK a URL without a
   scheme for what Android would refuse and for a string that is no `URL` (`challengeUrl` in
-  `GopayReactNativeSDKModule.swift`), so the error is the SDK's own and reaches `errorCallback` as on Android; the
+  `Bridged.swift`), so the error is the SDK's own and reaches `errorCallback` as on Android; the
   bridge throws no code itself. One case stays apart: a string that starts with `http(s)://` and that `URL(string:)`
   does not take is refused on iOS at once, as in the iOS SDK alone, while Android hands it to its WebView. Remove
   once the iOS SDK takes the string or applies the same rule.
@@ -152,8 +152,21 @@ coordination's backlog.
 - Branches `feat/GPMOB-<n>-<slug>` from `master`. Bitbucket Pipelines runs lint, typecheck,
   tests, the package build, a build of the Android example and the SonarCloud analysis on
   every pull request and on `master` (a pull request builds the example only when it touches
-  native or example files), and mirrors `master` to GitHub
+  native or example files or one of the JS sources the bridge tests read: `src/models.ts`,
+  `src/cardForm.ts`, `src/envelope.ts`, `src/GopayError.ts`), and mirrors `master` to GitHub
   `gopaycommunity/gopay-react-native-sdk` after they pass. iOS is not built there.
+- **Releases.** `@gopaycz/gopay-react-native-sdk` is public on npm since 1.0.0. A release is one manual step
+  `release` on the `master` pipeline, as in the native SDKs: semantic-release (`release.config.js`) tags `X.Y.Z`,
+  writes `CHANGELOG.md` and the version into `package.json` and `package-lock.json`. `Sync release to GitHub` pushes
+  only that release commit and the tag alone (`scripts/publish-wait.sh`) and waits for
+  `.github/workflows/npm-publish.yml` on the mirror, which publishes the packed `.tgz` with trusted publishing (OIDC,
+  environment `npm`, armed by the variable `GOPAY_NPM_PUBLISH`). Never add an npm token, never publish from a
+  machine. The package version is independent of `gopayNativeSdkVersion`; the README "Status" names the native
+  version and `src/__tests__/readme.test.ts` keeps it equal.
+- **The commit type decides the public version.** Every `feat` (minor), `fix` and `perf` (patch) and every
+  `BREAKING CHANGE` (major) on `master` goes out to npm as a new version with the next `release`; `test`, `ci`,
+  `refactor`, `docs`, `chore` and `build` release nothing. Pick the type by what an app that uses the package gets,
+  not by the size of the change: tests, pipeline and documentation work must not be a `fix`.
 - Supported Expo: 58 (recommended) and 57 (minimum), i.e. the current one and one back. The
   package's devDependencies use the same React Native version as `example/`; mismatched
   versions break the Metro bundle.
@@ -169,4 +182,5 @@ npx expo run:ios      # or run:android; add --configuration Release / --variant 
 
 `pod install` fails without a UTF-8 `LANG`. `npm pack` must contain only `build/`, `src/`,
 `ios/`, `android/build.gradle`, `android/src/main`, `expo-module.config.json` and
-`app.plugin.js` (plus `package.json`, `README.md`, `LICENSE`).
+`app.plugin.js` (plus `package.json`, `README.md`, `LICENSE`). `CHANGELOG.md`, `release.config.js` and `scripts/`
+are not part of it.

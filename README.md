@@ -891,10 +891,12 @@ passed:
 - **Lint, typecheck, test and package** (`node:22`): the commands above, the lint failing on any warning, then
   `npm run build` and `node scripts/check-pack.mjs`, which fails when `npm pack` would publish a file outside the
   package (tests, `example/`) or leave out one it needs.
-- **Build the Android example** (`cimg/android:2025.04` with Node 22): a release build of `example/` for one ABI,
+- **Build the Android example** (`cimg/android:2025.04` with Node 22): the JVM tests of the bridge's Kotlin
+  (`android/src/test`), then a release build of `example/` for one ABI,
   without `example/.env.local`. It takes about 18 minutes, so a pull request runs it only when it changes
-  `android/`, `example/`, `app.plugin.js`, `expo-module.config.json`, the package manifests or the pipeline itself;
-  `master` always builds.
+  `android/`, `example/`, `app.plugin.js`, `expo-module.config.json`, the package manifests, the pipeline itself or
+  one of the JS sources those tests read (`src/models.ts`, `src/cardForm.ts`, `src/envelope.ts`,
+  `src/GopayError.ts`); `master` always builds.
 - **sonar**: SonarCloud (`sonar-project.properties`) with the coverage of the Jest tests; the Kotlin and Swift of the
   bridge are analysed but left out of the coverage.
 
@@ -904,7 +906,8 @@ The same locally, from the repository root:
 npm ci && npm ci --prefix example
 npm run lint -- --max-warnings 0 && npm run typecheck && npm test -- --ci --coverage && npm run build && node scripts/check-pack.mjs
 cd example && npx expo prebuild --platform android --no-install
-cd android && ./gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+cd android && ./gradlew :gopaycz-gopay-react-native-sdk:testDebugUnitTest
+./gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```
 
 The pipeline builds the example without `example/.env.local`. A local build takes that file when it is there and
@@ -913,7 +916,7 @@ puts its values, the client secret included, into the APK.
 Bitbucket cannot build for iOS, so the GitHub mirror does: after every sync of `master`, the workflow
 `.github/workflows/ios-build.yml` builds `example/` in Release for the iOS simulator on a macOS runner (`macos-26`,
 Node 22.23.5 as in the Bitbucket pipeline, Xcode not pinned and logged), without `example/.env.local` and without
-signing. It is a net after merge, not a check of pull requests, which never reach the mirror. When the build fails,
+signing, and then runs the XCTest cases of the bridge's Swift (`ios-tests/`) on a simulator. It is a net after merge, not a check of pull requests, which never reach the mirror. When the build or the tests fail,
 the workflow opens an issue labelled `ci-failure` (or comments on the open one), which notifies everyone watching the
 repository, and closes it when a later run passes. It can also be started by hand from the Actions tab. The workflow needs no secrets; the
 default token only reads, and only its `notify` job may write issues.
@@ -928,6 +931,16 @@ cd ios && xcodebuild build -workspace GoPayRNSDKExample.xcworkspace -scheme GoPa
 
 Run it from a clean clone, or prebuild with `--clean`: an `example/ios` from an older prebuild may build where a new
 one does not. A local build takes `example/.env.local` when it is there, as on Android.
+
+The tests of the bridge's Swift are a Swift package of their own and need neither the example nor `pod install`:
+
+```bash
+cd ios-tests && xcodebuild test -scheme GopayBridgeTests-Package -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
+```
+
+They compile `ios/Bridged.swift` and `ios/PaymentCardFormProps.swift`, the two files without Expo, against the native
+iOS SDK alone. Both native test suites read the names JS uses from `src/`, so they run only in a checkout of this
+repository; neither is part of the npm package.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) with a Jira reference,
 for example `feat: expose the native SDK version GPMOB-162`. A commit hook checks them.
