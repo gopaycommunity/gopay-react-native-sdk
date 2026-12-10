@@ -132,6 +132,40 @@ describe('the envelope', () => {
     );
   });
 
+  // Every code of the shared contract, as an answer of a Promise function and of the synchronous
+  // initialize: the code comes out as it went in, on a GopayError.
+  it.each([...GOPAY_ERROR_CODES])('carries %s across as the code of a GopayError', async (code) => {
+    mockNative.sessionGetStatus.mockResolvedValue(failure(code));
+    const error = await new SessionOf('p1').getStatus().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(GopayError);
+    expect(error).toMatchObject({ name: 'GopayError', code, message: `[${code}] failed` });
+
+    mockNative.initialize.mockReturnValue(failure(code));
+    let thrown: unknown;
+    try {
+      GopaySDK.initialize({ environment: 'sandbox' });
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(GopayError);
+    expect(thrown).toMatchObject({ code, message: `[${code}] failed` });
+  });
+
+  it('carries a code this package does not list yet as it is, without failing on it', async () => {
+    // A native SDK newer than the list of GOPAY_ERROR_CODES: JS maps nothing, so nothing breaks.
+    expect(GOPAY_ERROR_CODES).not.toContain('FUTURE_999');
+    mockNative.sessionGetStatus.mockResolvedValue(failure('FUTURE_999', { httpStatus: 418 }));
+
+    const error = await new SessionOf('p1').getStatus().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(GopayError);
+    expect(error).toMatchObject({
+      code: 'FUTURE_999',
+      message: '[FUTURE_999] failed',
+      httpStatus: 418,
+    });
+  });
+
   it('lets an unexpected rejection of the bridge through as it is, not as a GopayError', async () => {
     const bridgeError = Object.assign(new Error('boom'), { code: 'ERR_UNEXPECTED' });
     mockNative.sessionGetStatus.mockRejectedValue(bridgeError);
@@ -191,6 +225,22 @@ describe('initialize', () => {
     expect(
       toNativeConfig({ environment: 'sandbox', requestTimeoutMs: given }).requestTimeoutMs
     ).toBe(sent);
+  });
+
+  it('rethrows what is not an SDK error as it is, with no errorCallback to forget', () => {
+    const bridgeError = new Error('boom');
+    mockNative.initialize.mockImplementation(() => {
+      throw bridgeError;
+    });
+
+    let thrown: unknown;
+    try {
+      GopaySDK.initialize({ environment: 'sandbox' });
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBe(bridgeError);
+    expect(thrown).not.toBeInstanceOf(GopayError);
   });
 
   it('refuses an environment it does not know without calling native', () => {
@@ -656,6 +706,47 @@ describe('answers that arrive in any order', () => {
     expect(mockNative.hasPaymentSession).toHaveBeenCalledTimes(2);
     expect(mockNative.startPaymentSession).toHaveBeenCalledTimes(2);
   });
+
+  // A start that fails for another reason than AUTH_012 is that failure, also when
+  // closeAllPaymentSessions overlapped it: nothing is asked again, in either order of the answers.
+  it.each([
+    ['before closeAllPaymentSessions has answered', true],
+    ['after closeAllPaymentSessions has answered', false],
+  ])(
+    'a native start that fails with another code %s fails as it is and is not asked again',
+    async (_name, startAnswersFirst) => {
+      defer('hasPaymentSession', 'startPaymentSession', 'closeAllPaymentSessions');
+      const run = GopaySDK.startPaymentSession({ paymentId: 'p1', paymentSecret: 's' });
+      const settled = run.catch((e: unknown) => e);
+      await answer('hasPaymentSession', { result: false });
+      const closeAll = GopaySDK.closeAllPaymentSessions();
+      if (startAnswersFirst) {
+        await answer('startPaymentSession', failure('AUTH_010', { httpStatus: 401 }));
+        // Settled already, while closeAllPaymentSessions still runs.
+        const error = await settled;
+        expect(error).toBeInstanceOf(GopayError);
+        await answer('closeAllPaymentSessions', { result: null });
+      } else {
+        await answer('closeAllPaymentSessions', { result: null });
+        await answer('startPaymentSession', failure('AUTH_010', { httpStatus: 401 }));
+      }
+      await closeAll;
+
+      const error = await settled;
+      expect(error).toBeInstanceOf(GopayError);
+      expect(error).toMatchObject({ code: 'AUTH_010', httpStatus: 401 });
+      await step();
+      expect(calls).toEqual([]);
+      expect(mockNative.hasPaymentSession).toHaveBeenCalledTimes(1);
+      expect(mockNative.startPaymentSession).toHaveBeenCalledTimes(1);
+      // No handle was given out, so nothing is left to close and the next start begins anew.
+      expect(mockNative.sessionClose).not.toHaveBeenCalled();
+      const next = GopaySDK.startPaymentSession({ paymentId: 'p1', paymentSecret: 's' });
+      await answer('hasPaymentSession', { result: false });
+      await answer('startPaymentSession', { result: 'p1' });
+      await expect(next).resolves.toMatchObject({ paymentId: 'p1' });
+    }
+  );
 
   it('a late false does not retire the handle another start got meanwhile', async () => {
     defer('hasPaymentSession', 'startPaymentSession');

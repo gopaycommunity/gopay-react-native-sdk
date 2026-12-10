@@ -159,6 +159,35 @@ describe('customLocales', () => {
     );
   });
 
+  it('reads a code without a language as the empty one on both', () => {
+    // Only separators: Android takes what is before the first, iOS finds no part at all.
+    GopaySDK.initialize({
+      environment: 'sandbox',
+      customLocales: { '-': STRINGS, '': STRINGS },
+    });
+    expect(Object.keys(sentConfig().customLocales)).toEqual(['-', '']);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('"-" and "", which a native SDK reads both as ""')
+    );
+  });
+
+  it.each([
+    ['a string', 'sk', '"sk"'],
+    ['a number', 7, '7'],
+    ['a function', () => STRINGS, 'function'],
+    // Neither a plain object nor one whose prototype names a constructor.
+    ['an object of a bare prototype', Object.create(Object.create(null)), 'object'],
+  ])('registers none when customLocales is %s, and names it in the warning', (_name, locales, got) => {
+    GopaySDK.initialize({
+      environment: 'sandbox',
+      customLocales: locales as unknown as Record<string, LocaleStrings>,
+    });
+    expect(sentConfig()).not.toHaveProperty('customLocales');
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(`plain object of locale codes, got ${got}: no custom locale`)
+    );
+  });
+
   it('passes an entry with a screenCaptureNotice that is not a string without it, with a warning', () => {
     GopaySDK.initialize({
       environment: 'sandbox',
@@ -196,6 +225,23 @@ describe('customLocales beside errorCallback', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toBeInstanceOf(GopayError);
     expect(errors[0]).toMatchObject(nativeError);
+  });
+
+  it('hands the errorCallback a code this package does not list yet as it is', () => {
+    const errorCallback = jest.fn();
+    GopaySDK.initialize({ environment: 'sandbox', errorCallback });
+    for (const listener of mockListeners.get('onGopayError') ?? []) {
+      listener({
+        callbackId: sentConfig().errorCallbackId,
+        error: { code: 'FUTURE_999', message: 'New in a later native SDK' },
+      });
+    }
+    expect(errorCallback).toHaveBeenCalledTimes(1);
+    expect(errorCallback.mock.calls[0]![0]).toBeInstanceOf(GopayError);
+    expect(errorCallback.mock.calls[0]![0]).toMatchObject({
+      code: 'FUTURE_999',
+      message: 'New in a later native SDK',
+    });
   });
 
   it('keeps the errorCallback working when an entry of customLocales is left out', () => {

@@ -222,6 +222,19 @@ describe('PaymentCardForm', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it('does not listen to the layout outside development, where the warning is never given', async () => {
+    const globals = globalThis as { __DEV__?: boolean };
+    const dev = globals.__DEV__;
+    globals.__DEV__ = false;
+    try {
+      await render(<PaymentCardForm formId="checkout" />);
+      expect(nativeView().props.onLayout).toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      globals.__DEV__ = dev;
+    }
+  });
+
   it('warns in development when formId is not a string', async () => {
     const Untyped = PaymentCardForm as unknown as React.ComponentType<{ formId?: unknown }>;
     await render(<Untyped />);
