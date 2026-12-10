@@ -1,6 +1,6 @@
 {
   "name": "@gopaycz/gopay-react-native-sdk",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "GoPay SDK for React Native (Expo module over the native iOS and Android SDKs)",
   "gopayNativeSdkVersion": "3.2.0",
   "main": "build/index.js",
