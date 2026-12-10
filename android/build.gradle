@@ -45,4 +45,8 @@ dependencies {
   implementation 'androidx.savedstate:savedstate:1.2.1'
   // The theme's fontFamily is looked up as React Native looks up a fontFamily style, in its ReactFontManager.
   implementation 'com.facebook.react:react-android'
+
+  // The JVM tests of the bridge (android/src/test, not part of the npm package). Only for the test
+  // classpath of this module: nothing of it reaches an app that uses the package.
+  testImplementation 'junit:junit:4.13.2'
 }
