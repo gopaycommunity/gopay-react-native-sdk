@@ -676,6 +676,8 @@ config plugin writes it at prebuild:
 }
 ```
 
+`npx expo install @gopaycz/gopay-react-native-sdk` has already added the plugin to `plugins` in `app.json`, as a bare
+entry without options: give that entry the options instead of adding the plugin a second time.
 `merchantIdentifier` takes one Merchant ID or an array of them. Merchant IDs the entitlement has already stay;
 without `merchantIdentifier` the plugin changes nothing. The App ID of the app needs Apple Pay with the same
 Merchant ID in Apple's developer portal, so that the provisioning profile allows the entitlement. In an app without
@@ -698,6 +700,11 @@ On an Android emulator without a Google account we saw `isWalletAvailable()` ans
 `chargeWithWallet()` called there anyway showed Google Play services' message that Google Pay needs a Google
 account; closing it rejected with `PAYMENT_011`. Test the payment on a device or an emulator with Google Play and a
 Google account.
+
+In a release build with minification (R8) that is also marked `debuggable true`, the Android SDK 3.2.0 answers
+`isWalletAvailable()` with `false` and Google Pay does not show; the log has `Cannot serialize Kotlin type` for the
+SDK's `GooglePayHelper$IsReadyToPayRequest`. A regular release build and a debug build without minification are not
+affected.
 
 ### Error callback
 

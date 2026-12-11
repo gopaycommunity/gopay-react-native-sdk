@@ -141,6 +141,9 @@ coordination's backlog.
   bridge throws no code itself. One case stays apart: a string that starts with `http(s)://` and that `URL(string:)`
   does not take is refused on iOS at once, as in the iOS SDK alone, while Android hands it to its WebView. Remove
   once the iOS SDK takes the string or applies the same rule.
+- In a minified (R8) release build with `debuggable true` the Android SDK 3.2.0 answers `isWalletAvailable` `false`
+  (`Cannot serialize Kotlin type …GooglePayHelper$IsReadyToPayRequest`). The bridge adds nothing; the README says it
+  under "Setting up Google Pay". Remove the sentence once the Android SDK fixes it.
 - The bridge always sends `requestTimeoutMs`, 30000 unless the app sets it (`toNativeConfig` in `src/GopaySDK.ts`),
   on purpose, although both native defaults are 30 s since 3.2.0. Keep it: it pins one value on both platforms.
 
