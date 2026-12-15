@@ -516,8 +516,8 @@ native session stays, and the next start or `getPaymentSession` finds it.
 
 `PaymentCardForm` shows the card form of the native SDK, `PaymentCardForm` of the iOS SDK (SwiftUI) and of the
 Android SDK (Compose), as it is: its fields, validation and look are the native ones. The card the user types stays
-in the native SDK; JS submits the form by its `formId` and receives only the JWE, which the merchant's backend
-turns into a card token or charges.
+in the native SDK; JS submits the form by its `formId` and receives only the JWE, which the app charges on the
+payment's session or sends to the merchant's backend to save the card as a card token.
 
 ```tsx
 import { GopaySDK, PaymentCardForm } from '@gopaycz/gopay-react-native-sdk';
@@ -533,8 +533,8 @@ const jwe = await GopaySDK.submitCardForm('checkout');
   it over, and what the user types into the first one goes nowhere until the second one leaves; then the first one
   is read again, with what it shows. `clearCardFormData` empties both. Changing `formId` on a mounted form moves the
   form and the card the user has typed to the new id.
-- **`GopaySDK.submitCardForm(formId)`** resolves with the JWE. Send it to your backend promptly and use it for a
-  single payment: the gateway accepts each JWE once and within 10 minutes of its creation. Do not log it. On
+- **`GopaySDK.submitCardForm(formId)`** resolves with the JWE. Charge it, or send it to your backend to save the
+  card, promptly: the gateway accepts each JWE once and within 10 minutes of its creation. Do not log it. On
   success the SDK drops the card and empties the form; a failure leaves the card as the user typed it. One submit
   runs per form: a second call while it runs encrypts nothing again and gets the same JWE or the same error, and the
   fields take no edit meanwhile.
