@@ -6,6 +6,29 @@ React Native SDK for charging GoPay payments from a mobile app, for the GoPay Pa
 [API documentation](https://api-docs.gopay.com/en/api),
 [OpenAPI specification](https://api-docs.gopay.com/spec/en/payments.yaml).
 
+## Contents
+
+- [Status](#status)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [How it works](#how-it-works)
+- [Your backend](#your-backend)
+- [Quick start](#quick-start)
+- [API overview](#api-overview)
+- [Card form](#card-form)
+- [Paying by card](#paying-by-card)
+- [3DS](#3ds)
+- [Paying with a wallet](#paying-with-a-wallet)
+- [QR payment](#qr-payment)
+- [Errors](#errors)
+- [Environments](#environments)
+- [Testing on the sandbox](#testing-on-the-sandbox)
+- [Security: what your app must do](#security-what-your-app-must-do)
+- [API reference](#api-reference)
+- [Running the example app](#running-the-example-app)
+- [Development](#development)
+- [License](#license)
+
 ## Status
 
 Released on npm as [`@gopaycz/gopay-react-native-sdk`](https://www.npmjs.com/package/@gopaycz/gopay-react-native-sdk).
@@ -17,7 +40,7 @@ form with its theme, languages and validation, which turns the card into a JWE, 
 token) with 3DS, and pays with the device's wallet, Apple Pay or Google Pay.
 
 The package has a version of its own, independent of the native SDKs: the native version it stands on is the one in
-brackets above (`gopayNativeSdkVersion` in `package.json`), and `CHANGELOG.md` says when it changed.
+brackets above (`gopayNativeSdkVersion` in `package.json`), and [`CHANGELOG.md`](CHANGELOG.md) says when it changed.
 
 ---
 
@@ -111,24 +134,334 @@ places of the app need a change by hand after it; a later version of the tool ma
 
 ---
 
-## Usage
+## How it works
+
+The checkout follows the same six steps as GoPay's checkout on the web
+([Checkout integration, Flow](https://api-docs.gopay.com/en/docs/04-checkout-integration.md)), whichever way the
+customer pays:
+
+1. Your server creates the payment with `POST /eshops/{goid}/payments`, under a merchant access token with the
+   `payment:write` scope (see [Your backend](#your-backend)).
+2. Your server hands the payment's `id` and `payment_secret` to the app, with the `callback.return_url` it created
+   the payment with.
+3. The app attaches the payment to the SDK: `GopaySDK.startPaymentSession({ paymentId, paymentSecret })`.
+4. The customer pays with a new card in `PaymentCardForm`, with a saved card (a card token from your server) or with
+   Apple Pay or Google Pay.
+5. The SDK charges the payment (`chargeWithEncryptedCard`, `chargeWithCardToken` or `chargeWithWallet`), and
+   `awaitChargeState` runs the 3-D Secure step when the card's issuer asks for one.
+6. The app reads the outcome from the SDK (`awaitChargeState`, `getPaymentOutcome`) for the screen the customer
+   sees. Your server reacts to the `payments.*` event GoPay delivers as a webhook, which is the authoritative signal,
+   and reads the payment with `GET /payments/{id}`.
+
+```
+When the checkout opens:
+
+┌──────────┐  1. "a payment, please"             ┌──────────────┐  POST /eshops/{goid}/payments  ┌───────┐
+│ Your app │ ──────────────────────────────────▶ │ Your backend │ ─────────────────────────────▶ │ GoPay │
+│          │ ◀────────────────────────────────── │              │ ◀───────────────────────────── │       │
+└──────────┘  2. id, payment_secret, return_url  └──────────────┘    id, payment_secret          └───────┘
+     │
+     │ 3. GopaySDK.startPaymentSession({ paymentId, paymentSecret })
+     ▼
+┌────────────────────────────────────────────────────────────────┐
+│ PaymentSession                                                 │
+└────────────────────────────────────────────────────────────────┘
+
+When the customer pays:
+
+┌────────────────────────────────────────────────────────────────┐
+│ PaymentSession → 4., 5. chargeWithEncryptedCard,               │
+│                         chargeWithCardToken or chargeWithWallet│
+│                         then awaitChargeState (3-D Secure)     │
+│                → 6.     getPaymentOutcome, close               │
+└────────────────────────────────────────────────────────────────┘
+
+GoPay ── payments.* webhook ──▶ Your backend ── GET /payments/{id} ──▶ GoPay
+```
+
+Create the payment and start its session when the checkout opens, not when the customer taps Pay: the SDK then has
+the payment ready before the customer pays, for a card and for a wallet button alike. Creating a payment needs the
+merchant's credentials and happens on your server only; the package cannot create payments and never sees the client
+secret. The example app has a `MerchantBackendSimulator` that fakes this server so that the demo runs on its own; do
+not ship it.
+
+## Your backend
+
+The SDK charges a payment your server has created and settles nothing on its own. What your server does, as the
+GoPay guide describes it ([Security and credentials](https://api-docs.gopay.com/en/docs/01-security.md),
+[Payment states and lifecycle](https://api-docs.gopay.com/en/docs/02-payment-lifecycle.md),
+[Saved cards](https://api-docs.gopay.com/en/docs/05-saved-cards.md),
+[Events and webhooks](https://api-docs.gopay.com/en/docs/12-events-and-webhooks.md)). The paths are relative to the
+gateway, `https://gw.sandbox.gopay.com/gp-gw/api/4.0/` on the sandbox and `https://gate.gopay.com/gp-gw/api/4.0/`
+in production (see [Environments](#environments)), the same gateway the app talks to. A payment exists only on the
+gateway it was created on.
+
+1. **Get a merchant access token** with `POST /oauth2/token`: your `client_id:client_secret` as HTTP Basic and a form
+   body with `grant_type=client_credentials` and the scopes you need, `payment:write` and `payment:read`, plus
+   `card:write` to save cards. The token is a JWT valid for fifteen minutes; read its `exp` to renew it in time.
+2. **Create the payment** with `POST /eshops/{goid}/payments`, under that token. The body needs `amount`,
+   `currency`, `order_number`, `customer` and `callback`. `amount` is an integer in the currency's minor unit:
+   100.00 CZK is `10000`.
+3. **Set `callback.return_url`.** It is required: an absolute `http` or `https` URL with a host, at most 512
+   characters, without a fragment (`#…`) and with nothing confidential in it. The SDK closes its 3-D Secure screen
+   when the challenge comes back to this address, so it does not have to serve anything to the app. A merchant
+   without a website creates the payment with `https://gopay.com/sdk/charge-return`, which the package exposes as
+   `GopaySDK.chargeReturnUrl`: the SDK closes its screen on it and never loads it. `callback.notification_url` is
+   optional and gets a simpler notification of its own; see the GoPay guide.
+4. **Give the app `id`, `payment_secret` and the `callback.return_url`** over your own authenticated HTTPS channel,
+   nothing else. `id` is what the SDK calls `paymentId`. The app passes the first two to `startPaymentSession` and
+   the return URL to `awaitChargeState` or `handle3dsVerification`; the gateway no longer sends `return_url` with the
+   charge, so the app gets it only from you. According to the GoPay guide, `payment_secret` must not be stored,
+   logged or put in a URL.
+5. **Settle the payment on the server.** What the app reports is not proof of payment. GoPay delivers `payments.*`
+   events (`payments.paid`, `payments.canceled`, `payments.timeouted`) as webhooks to the notification endpoint it
+   configures for your eshop. An event carries only identifiers, so read the payment with `GET /payments/{id}` and
+   fulfil the order once your server has found it paid. The GoPay guide treats the webhook as the authoritative
+   signal. A payment nobody charges times out, after one hour by default.
+6. **Save a card, if you need to,** by exchanging the JWE from the card form for a permanent token with
+   `POST /cards/tokens` (scope `card:write`); the app charges it later with `chargeWithCardToken`. Tokenization is
+   off until GoPay enables it for you through `integration@gopay.com`. A JWE is single-use: it pays one charge or
+   makes one token, not both. A card paid with Apple Pay or Google Pay cannot be saved.
+
+**The keys of the app.** `clientId` and `shareableKey` come from GoPay with your merchant account: the same
+`client_id` your server uses, and the `shareable_key` paired with it. Both are safe to ship in the app: they reach
+only the gateway's public endpoints and cannot charge on their own. The client secret is not. It stays on your
+server, out of the app, its JavaScript bundle and version control. (The example app carries one only because it has
+no server of its own, see [Running the example app](#running-the-example-app).)
+
+The app can read the outcome too, with `getPaymentOutcome()`: after it comes back to the foreground during a payment,
+or after a charge call ended with a network error. That is for the screen the customer sees; what your server learns
+from the webhook and `GET /payments/{id}` settles the order.
+
+One payment is paid one way: in the app with the SDK, or on GoPay's hosted gateway, the address in the payment's
+`gw_url` (`gatewayUrl` in `PaymentDetails`). GoPay advises against mixing the two on the same payment. Do not charge
+from the SDK a payment the customer has opened on the hosted gateway, and do not send them there with a payment the
+SDK is charging. To offer the other way, create a new payment.
+
+## Quick start
+
+From the installed package to the first payment on the sandbox. Your backend creates the payment when the checkout
+opens and hands the app its `id`, `payment_secret` and return URL; the calls it makes are in
+[Your backend](#your-backend).
+
+### 1. Keys
+
+`clientId` and `shareableKey` of your sandbox merchant come from GoPay. Keep them out of version control; in an Expo
+app, for example, as `EXPO_PUBLIC_GOPAY_CLIENT_ID` and `EXPO_PUBLIC_GOPAY_SHAREABLE_KEY` in `.env.local`, which the
+Expo template's `.gitignore` leaves out. Expo writes `EXPO_PUBLIC_` variables into the JavaScript bundle when it
+builds the app, which is fine for these two keys and never for the client secret.
+
+### 2. The checkout screen
+
+One file with the whole of a card payment: `initialize` once when the app starts, the payment's session started
+when the screen opens, the card form, the pay button, the charge, the 3-D Secure step and the result.
+
+```tsx
+import { useEffect, useState } from 'react';
+import { Button, KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
+import {
+  GopayError,
+  GopaySDK,
+  PaymentCardForm,
+  type PaymentSession,
+} from '@gopaycz/gopay-react-native-sdk';
+
+// Once, when the app starts. The two keys are safe to ship in the app; the client secret is not.
+GopaySDK.initialize({
+  environment: 'sandbox',
+  clientId: process.env.EXPO_PUBLIC_GOPAY_CLIENT_ID,
+  shareableKey: process.env.EXPO_PUBLIC_GOPAY_SHAREABLE_KEY,
+  debugLoggingEnabled: __DEV__, // the native SDKs' debug output, in development builds only
+});
+
+const FORM_ID = 'checkout';
+
+type CheckoutProps = {
+  // From your backend, which created the payment when the checkout opened.
+  paymentId: string;
+  paymentSecret: string;
+  returnUrl: string; // the payment's callback.return_url
+};
+
+export function Checkout({ paymentId, paymentSecret, returnUrl }: CheckoutProps) {
+  const [session, setSession] = useState<PaymentSession | null>(null);
+  const [cardValid, setCardValid] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [undecided, setUndecided] = useState(false); // a charge may exist: no second one
+  const [status, setStatus] = useState('');
+
+  // The session starts when the checkout opens, not when the customer taps Pay, and its handle
+  // closes when the checkout leaves.
+  useEffect(() => {
+    let started: PaymentSession | undefined;
+    let left = false;
+    GopaySDK.startPaymentSession({ paymentId, paymentSecret })
+      .then((handle) => {
+        started = handle;
+        if (left) closeQuietly(handle);
+        else setSession(handle);
+      })
+      .catch((error) => {
+        console.warn('GoPay session did not start', codeOf(error)); // the code is for your log
+        if (!left) setStatus('The payment could not start');
+      });
+    return () => {
+      left = true;
+      if (started) closeQuietly(started);
+    };
+  }, [paymentId, paymentSecret]);
+
+  async function run(step: (session: PaymentSession) => Promise<string>) {
+    if (!session || busy) return;
+    setBusy(true);
+    try {
+      setStatus(await step(session));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function charge(session: PaymentSession): Promise<string> {
+    let jwe: string;
+    try {
+      // The card in the form, encrypted into a JWE; the card itself never reaches JS.
+      jwe = await GopaySDK.submitCardForm(FORM_ID);
+    } catch (error) {
+      if (codeOf(error) === 'VALIDATION_008') return 'Enter the card';
+      if (codeOf(error) === 'VALIDATION_007') return 'Check the card details';
+      return 'Could not reach GoPay, try again'; // the card stays in the form
+    }
+    try {
+      await session.chargeWithEncryptedCard(jwe);
+      // Polls the charge and runs the 3-D Secure step when the card's issuer asks for one.
+      await session.awaitChargeState({ returnUrl });
+    } catch (error) {
+      // PAYMENT_006 declined, PAYMENT_007 not decided within 30 s, PAYMENT_011 3-D Secure closed,
+      // NETWORK_* no answer: the outcome says where the payment stands.
+      console.warn('GoPay charge did not complete', codeOf(error));
+    }
+    return readOutcome(session);
+  }
+
+  // After an undecided outcome: opens a closed 3-D Secure step again and waits for the decision.
+  async function checkAgain(session: PaymentSession): Promise<string> {
+    try {
+      const { state, action } = await session.getChargeState();
+      if (state === 'ACTION_REQUIRED' && action?.redirectUrl) {
+        await session.handle3dsVerification({ redirectUrl: action.redirectUrl, returnUrl });
+      }
+      await session.awaitChargeState({ threeDSMode: 'manual', returnUrl }); // opens nothing itself
+    } catch (error) {
+      console.warn('GoPay check did not complete', codeOf(error));
+    }
+    return readOutcome(session);
+  }
+
+  async function readOutcome(session: PaymentSession): Promise<string> {
+    try {
+      const { outcome, payment } = await session.getPaymentOutcome();
+      setUndecided(outcome === 'UNDECIDED');
+      switch (outcome) {
+        case 'PAID':
+          await finish(session); // the payment is over; your backend settles the order
+          return 'Paid';
+        case 'DECLINED':
+          await finish(session); // paying again needs a new payment from your backend
+          return 'Payment declined';
+        case 'UNDECIDED':
+          return 'The payment is being processed'; // the charge exists: Check again
+        case 'NOT_CHARGED':
+          if (payment.state === 'CANCELED' || payment.state === 'TIMEOUTED') {
+            await finish(session); // the payment is over
+            return 'The payment has ended';
+          }
+          return 'The payment did not go through, try again'; // no charge exists
+      }
+    } catch (error) {
+      console.warn('GoPay outcome not read', codeOf(error));
+      setUndecided(true); // a charge may exist
+      return 'The payment result is not known yet'; // see "After a network error"
+    }
+  }
+
+  async function finish(session: PaymentSession) {
+    setSession(null);
+    await session.close();
+  }
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="height" enabled={Platform.OS === 'android'}>
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: 16, gap: 16 }}>
+        <PaymentCardForm formId={FORM_ID} validation="live" onValidityChange={setCardValid} />
+        <Button
+          title="Pay"
+          onPress={() => run(charge)}
+          disabled={!session || !cardValid || busy || undecided}
+        />
+        {undecided && <Button title="Check again" onPress={() => run(checkAgain)} disabled={busy} />}
+        <Text>{status}</Text>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+function closeQuietly(session: PaymentSession) {
+  session.close().catch((error) => console.warn('Closing the payment session failed', error));
+}
+
+/** The code of a GopayError, for your log. Show the customer your own text. */
+function codeOf(error: unknown): string {
+  return error instanceof GopayError ? error.code : String(error);
+}
+```
+
+### 3. What the screen does
+
+- **`initialize`** runs once, outside any component. Calling it again, as a reload does, is safe: with the same
+  connection the open sessions stay.
+- **The session** starts in an effect when the checkout opens, and the effect's cleanup closes its handle. In React
+  Strict Mode, which runs effects twice in development, the first run's handle closes and the second one keeps the
+  session (see [Closing handles](#closing-handles) and
+  [Starting the same payment twice](#starting-the-same-payment-twice)).
+- **The card form** collects the card natively; `onValidityChange` enables the pay button. The keyboard setup around
+  it is the one [Keyboard, focus and accessibility](#keyboard-focus-and-accessibility) recommends.
+- **Pay** encrypts the card into a JWE with `submitCardForm`, charges it with `chargeWithEncryptedCard` and waits
+  with `awaitChargeState`, which runs the 3-D Secure challenge itself ([Paying by card](#paying-by-card),
+  [3DS](#3ds)).
+- **The result** comes from `getPaymentOutcome`, also after a charge that threw: a declined charge, one still
+  undecided, a closed 3-D Secure screen and a lost answer all end there, and nothing offers a second charge before
+  the outcome is known ([After a network error](#after-a-network-error)). After `PAID` or `DECLINED`, and after
+  `NOT_CHARGED` on a payment that is `'CANCELED'` or `'TIMEOUTED'`, the session closes; paying again then needs a new
+  payment from your backend. `NOT_CHARGED` on a payment that is still open means no charge exists, and Pay is offered
+  again.
+- **Check again** replaces Pay while the outcome is `UNDECIDED` or could not be read: the charge exists, after a
+  3-D Secure screen the customer closed (`PAYMENT_011`) or a charge not decided within 30 seconds (`PAYMENT_007`),
+  and a second charge would only end with `PAYMENT_013`. It reads the charge with `getChargeState()`, opens the
+  3-D Secure step again with `handle3dsVerification` while the charge is `'ACTION_REQUIRED'`, waits for the decision
+  with `awaitChargeState` in `'manual'` mode, which opens no challenge itself, and reads the outcome again.
+- **Leaving the screen** during a payment runs the effect's cleanup, which closes the session: a wait that runs ends
+  with `AUTH_013`, while a 3-D Secure screen that is open stays. To show the result later, start the session again
+  with the same `paymentId` and `paymentSecret` and read `getPaymentOutcome()`, or ask your backend.
+
+A wallet button ([Paying with a wallet](#paying-with-a-wallet)) and a saved card
+([Charging a saved card token](#charging-a-saved-card-token)) charge the same session in place of the card form, and
+everything after the charge stays as above.
+
+### 4. Paying on the sandbox
+
+Build the app (`npx expo run:ios` or `npx expo run:android`; the package does not run in Expo Go), open the checkout
+with a payment of 1 CZK from your backend and pay with the card `4444 4444 4444 4448`, expiry `12/28`, CVV `123`.
+The screen shows `Paid`, and `GET /payments/{id}` on your server answers `PAID`. More cards are in
+[Testing on the sandbox](#testing-on-the-sandbox).
+
+## API overview
 
 The API follows the native SDKs: the same names and shapes, with milliseconds for times and a `Promise` for
-everything asynchronous.
-
-```ts
-import { GopayError, GopaySDK } from '@gopaycz/gopay-react-native-sdk';
-
-GopaySDK.initialize({ environment: 'sandbox', clientId, shareableKey });
-
-const session = await GopaySDK.startPaymentSession({ paymentId, paymentSecret });
-try {
-  const { outcome } = await session.getPaymentOutcome();
-} catch (error) {
-  if (error instanceof GopayError) console.warn(error.code, error.httpStatus);
-}
-await session.close();
-```
+everything asynchronous. Every type and call is in the [API reference](#api-reference).
 
 - **`GopaySDK`**: `version`, `chargeReturnUrl`, `initialize(config)`,
   `startPaymentSession({ paymentId, paymentSecret, scope? })`, `getPaymentSession(paymentId)` (a handle or
@@ -136,7 +469,7 @@ await session.close();
 - **`GopayConfig`**: `environment` (`'production'`, `'sandbox'` or `{ development: baseUrl }`), `clientId`,
   `shareableKey`, `debugLoggingEnabled`, `locale`, `customLocales` (the card form's own translations, see
   [Card form props](#card-form-props)), `requestTimeoutMs`, which is 30000 by default on both platforms, and
-  `errorCallback` (see below).
+  `errorCallback` (see [Error callback](#error-callback)).
 - **`PaymentSession`**: `paymentId`, `getStatus()`, `getPaymentOutcome()`, `chargeWithEncryptedCard(jwe, options?)`,
   `chargeWithCardToken(cardToken, options?)`, `chargeWithWallet(options?)`, `getChargeState()`,
   `awaitChargeState(options?)`, `handle3dsVerification({ redirectUrl, returnUrl? })`, `getQrPaymentInfo(format?)`
@@ -168,36 +501,17 @@ it is.
 
 Every handle from `startPaymentSession` or `getPaymentSession` is closed on its own: `close()` closes that handle
 for good, and the native session closes with the last open handle on it. An effect's cleanup may therefore always
-call `close()`:
-
-```ts
-useEffect(() => {
-  let session: PaymentSession | undefined;
-  let closed = false;
-  const close = (handle: PaymentSession) =>
-    handle.close().catch((error) => console.warn('Closing the payment session failed', error));
-  GopaySDK.startPaymentSession({ paymentId, paymentSecret })
-    .then((started) => {
-      session = started;
-      if (closed) close(started);
-      else setSession(started);
-    })
-    .catch((error) => {
-      if (!closed) setStartError(error); // a GopayError, for example AUTH_010
-    });
-  return () => {
-    closed = true;
-    if (session) close(session);
-  };
-}, [paymentId, paymentSecret]);
-```
+call `close()`, as the effect in the [Quick start](#2-the-checkout-screen) does: it keeps the handle the start
+resolved with, closes it in the cleanup, and closes it at once when the start resolves after the cleanup ran.
 
 In Strict Mode the first run's handle closes, and the second run's handle keeps the session. A closed handle
 answers `AUTH_013`, also after a new session of the same payment starts, and closing it again does nothing.
 `closeAllPaymentSessions()` closes every handle. After a reload JS no longer knows the handles it gave out; the
 native session stays, and the next start or `getPaymentSession` finds it.
 
-### Card form
+---
+
+## Card form
 
 `PaymentCardForm` shows the card form of the native SDK, `PaymentCardForm` of the iOS SDK (SwiftUI) and of the
 Android SDK (Compose), as it is: its fields, validation and look are the native ones. The card the user types stays
@@ -223,10 +537,8 @@ const jwe = await GopaySDK.submitCardForm('checkout');
   success the SDK drops the card and empties the form; a failure leaves the card as the user typed it. One submit
   runs per form: a second call while it runs encrypts nothing again and gets the same JWE or the same error, and the
   fields take no edit meanwhile.
-- **`GopaySDK.submitCardFormWithMetadata(formId)`** resolves with `{ encryptedPayload, cardMetadata? }`, the JWE and
-  what the gateway knows about the card (`scheme`, `corporate`, `brand`, `serviceType`, `issuer`,
-  `issuerCountry`). It can take up to 3 seconds longer; `cardMetadata` is missing when the gateway knows nothing
-  about the card or does not answer in time, and the JWE comes all the same.
+- **`GopaySDK.submitCardFormWithMetadata(formId)`** resolves with the JWE and what the gateway knows about the card,
+  see [Card metadata](#card-metadata).
 - **`GopaySDK.clearCardFormData(formId)`** drops the card and empties the form, for when the user abandons the
   checkout while the form stays on screen. It never throws.
 - **Errors:** `VALIDATION_008` when no form is on screen under `formId` or its fields are empty, `VALIDATION_007`
@@ -264,7 +576,7 @@ form is mounted. The flag comes off when the form unmounts, unless the window ha
 the SDK does not set it, so screenshots keep working during development. On iOS the form covers itself in the app
 switcher and while the screen is recorded.
 
-#### Keyboard, focus and accessibility
+### Keyboard, focus and accessibility
 
 The fields are the native SDK's own text fields with a numeric keyboard. The focus moves on by itself from the card
 number to the expiry and the CVV once a field is complete and valid; on Android the keyboard has Next, and Done on
@@ -464,33 +776,43 @@ const [attempted, setAttempted] = useState(false);
 **`allowsAutofill`** lets the system offer a saved card for the card number and the expiry: iOS autofill (the
 expiry from iOS 17), Android autofill services. Never the CVV.
 
-### Paying by card
+### Card metadata
 
-The card is charged on the payment's session; the charge goes through the native SDK, which adds the device's
-browser data for 3DS. Step by step:
+`GopaySDK.submitCardFormWithMetadata(formId)` is `submitCardForm` that also tells you what the gateway knows about
+the card. It resolves with `{ encryptedPayload, cardMetadata? }`: the JWE and a `CardMetadata`.
 
 ```ts
-import { GopayError, GopaySDK, PaymentCardForm } from '@gopaycz/gopay-react-native-sdk';
-
-// 1. When the checkout opens: the session, with the pair your backend created the payment with.
-const session = await GopaySDK.startPaymentSession({ paymentId, paymentSecret });
-
-// 2. The user types the card into <PaymentCardForm formId="checkout" />, then taps Pay:
-const jwe = await GopaySDK.submitCardForm('checkout');
-await session.chargeWithEncryptedCard(jwe); // or session.chargeWithCardToken(cardToken)
-
-// 3. Wait until the charge is decided; the SDK shows the 3DS challenge itself.
-try {
-  await session.awaitChargeState({ returnUrl, onStateChange: (charge) => setState(charge.state) });
-} catch (error) {
-  // PAYMENT_006: declined, PAYMENT_007: not decided in time, PAYMENT_011: the user closed 3DS, …
-  if (error instanceof GopayError) console.warn(error.code, error.chargeState?.state);
+const { encryptedPayload, cardMetadata } = await GopaySDK.submitCardFormWithMetadata('checkout');
+await session.chargeWithEncryptedCard(encryptedPayload); // or send it to your backend to save the card
+if (cardMetadata) {
+  setCardLabel(`${cardMetadata.scheme} ${cardMetadata.serviceType ?? ''}`); // 'VISA DEBIT'
 }
-
-// 4. The result to show, and the session closed.
-const { outcome } = await session.getPaymentOutcome(); // 'PAID', 'DECLINED', …
-await session.close();
 ```
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `scheme` | `CardScheme` | `'VISA'` or `'MASTERCARD'`. Always there. |
+| `corporate` | `boolean` | Whether the card is a corporate card. Always there. |
+| `brand` | `string`, optional | The product level of the card, such as `GOLD`. |
+| `serviceType` | `'DEBIT'` or `'CREDIT'`, optional | Whether it is a debit or a credit card. |
+| `issuer` | `string`, optional | The name of the bank that issued the card. |
+| `issuerCountry` | `string`, optional | The issuer's country, ISO 3166-1 alpha-3, such as `CZE`. |
+
+The native SDK sends the first eight digits of the card number to `POST /cards/bin-lookup`, with the shareable key,
+while it encrypts the card; the digits never reach JS. The lookup never fails the submit: `cardMetadata` is missing
+when the gateway knows nothing about the card, when the lookup fails and when it takes longer than 3 seconds, and the
+JWE comes all the same. An optional field is missing when the gateway does not send it.
+
+Everything else is `submitCardForm`: the same validation, the same errors, the same emptied form. Use the metadata
+to show the card or to pick a flow; do not let a payment depend on it. The call can take up to 3 seconds longer than
+`submitCardForm`, so keep the pay button disabled until it returns.
+
+## Paying by card
+
+The card is charged on the payment's session; the charge goes through the native SDK, which adds the device's
+browser data for 3DS. The [Quick start](#2-the-checkout-screen) shows the whole of a card payment: `submitCardForm`,
+`chargeWithEncryptedCard` (or `chargeWithCardToken`), `awaitChargeState`, which runs the 3DS challenge itself, then
+`getPaymentOutcome` for the result and `close()`. The calls in detail:
 
 - **`chargeWithEncryptedCard(jwe, options?)`** charges with the JWE from `submitCardForm`; the gateway takes each
   JWE once. **`chargeWithCardToken(cardToken, options?)`** charges with a permanent card token your backend got
@@ -521,6 +843,22 @@ await session.close();
   Zero, a negative time or `NaN` throws `VALIDATION_007` on both platforms before anything is read. The
   SDK finds the screen for the challenge itself.
 
+### Charging a saved card token
+
+When your backend has saved the card as a token (`POST /cards/tokens`, step 6 of [Your backend](#your-backend)) and
+hands it to the app, the same session charges the token in place of the JWE, without the card form, and everything
+after the charge stays as above:
+
+```ts
+await session.chargeWithCardToken(cardToken);
+await session.awaitChargeState({ returnUrl });
+```
+
+Card tokenization is off until GoPay enables it for you through `integration@gopay.com`. The card form needs no such
+step.
+
+### Callbacks and reloads
+
 **Callbacks.** `onStateChange` and `onActionRequired` run in the order the native SDK calls them, and all of them
 have run before the `Promise` of `awaitChargeState` resolves or rejects. They come from native as events, so they
 run a moment after the native SDK reads the state, never during the read. The callbacks are dropped when the call
@@ -544,7 +882,7 @@ decides the charge or the session closes, so to stop it after a reload, get the 
 and `close()` it.) Nothing is charged twice either way: after the reload, read `getChargeState()` or
 `getPaymentOutcome()` on the session, which stays, before you offer to pay again.
 
-### 3DS
+## 3DS
 
 The gateway decides whether a charge needs a 3DS challenge: the charge then reports `'ACTION_REQUIRED'` with an
 address (`action.redirectUrl`), and the challenge runs in a screen of the native SDK, a web view over the app.
@@ -606,7 +944,7 @@ const charge = await session.awaitChargeState({
   have answered the challenge before leaving: read `getChargeState()`, and while it is `'ACTION_REQUIRED'`, open
   the challenge again with `handle3dsVerification` and its `action.redirectUrl`.
 
-### Paying with a wallet
+## Paying with a wallet
 
 Apple Pay on iOS and Google Pay on Android go through the same two calls. The native SDK fetches the wallet's
 configuration for the payment from the gateway, shows the sheet and charges the token it returns; the token never
@@ -687,7 +1025,7 @@ In the iOS Simulator the sheet shows, but gives back an empty token, so the call
 payment on a device signed in with an Apple Pay sandbox tester account, see Apple's
 [Apple Pay sandbox testing](https://developer.apple.com/apple-pay/sandbox-testing/).
 
-#### Setting up Google Pay
+### Setting up Google Pay
 
 The plugin writes nothing for Android. The environment (`TEST` or `PRODUCTION`), the card networks, the amount and
 the tokenization parameters come from the gateway for each payment. In the sandbox nothing has to be set up on
@@ -705,6 +1043,66 @@ In a release build with minification (R8) that is also marked `debuggable true`,
 `isWalletAvailable()` with `false` and Google Pay does not show; the log has `Cannot serialize Kotlin type` for the
 SDK's `GooglePayHelper$IsReadyToPayRequest`. A regular release build and a debug build without minification are not
 affected.
+
+## QR payment
+
+`session.getQrPaymentInfo(format?)` reads the details for paying the payment by bank transfer, with QR codes for a
+banking app (`GET /payments/{id}/qr-payment/info`). It charges nothing, and the customer may still pay the same
+payment by card or wallet instead.
+
+```tsx
+const qr = await session.getQrPaymentInfo('png');
+const image = qr.qrCode.spayd ?? qr.qrCode.paybysquare ?? qr.qrCode.sepa;
+
+<View>
+  {image && (
+    <Image source={{ uri: `data:image/png;base64,${image}` }} style={{ width: 200, height: 200 }} />
+  )}
+  <Text>{qr.recipient.bankAccount?.international?.iban}</Text>
+  <Text>{qr.recipient.bankAccount?.local?.variableSymbol}</Text>
+</View>;
+```
+
+`QrPaymentDetails` has:
+
+- `amount` in the currency's minor units and `currency`;
+- `recipient`: `name`, `bankAccount` with `local` (`prefix`, `accountNumber`, `bankCode`, `variableSymbol`) and
+  `international` (`bic`, `iban`, `reference`), and `address` (`street`, `city`, `zipCode`, `country`);
+- `qrCode`: one image per regional format the gateway offers for the payment, each a base64 string: `spayd` (Czech
+  Republic), `paybysquare` (Slovakia), `sepa` (EUR payments) and `mnbQr` (Hungary, which according to GoPay the API
+  does not return yet). Show the one that fits the customer.
+
+`format` is the encoding of the images, `'png'` or `'svg'`; left out, the gateway sends PNG. It does not choose
+between the regional formats. React Native's `Image` draws the PNG as above; an SVG needs a library that draws SVG.
+
+According to the GoPay guide ([QR Payment](https://api-docs.gopay.com/en/docs/08-qr-payment.md)), a QR is available
+only for payments in CZK and EUR, the gateway refuses it for another currency with HTTP 409, and requesting it
+extends the payment's timeout to four days without changing its state. Whichever way pays first wins: a transfer that
+arrives after the payment was paid by card or wallet goes back to the payer. A transfer creates no charge the app
+can wait for: GoPay charges the payment when the money arrives, your backend learns it from the `payments.paid`
+webhook, and the app reads the state with `getStatus()`. `example/DemoCheckout.tsx` shows the transfer next to the
+card form.
+
+## Errors
+
+Every failure of the SDK is thrown as a `GopayError` with the shared `code` of the native SDKs (`GopayErrorCode`),
+the `message`, and when they apply `httpStatus`, `chargeState` and `gatewayError`. Every code, with its causes and
+what to do about it, is in `ERROR_CODES.md` of the native SDKs, the same list on both platforms:
+[iOS](https://github.com/gopaycommunity/gopay-ios-sdk/blob/master/sdk/docs/ERROR_CODES.md),
+[Android](https://github.com/gopaycommunity/gopay-android-sdk/blob/master/sdk/docs/ERROR_CODES.md). The bridge sends
+native errors to JS as data, since a rejected Expo promise carries only a code and a message. An unexpected failure
+of the bridge itself is a plain `Error` (an Expo error whose `code` starts with `ERR_`), never a `GopayError`. What to
+do after a `NETWORK_*` code during a payment is under [After a network error](#after-a-network-error).
+
+`initialize` on Android throws `CONFIG_006` at once for a development base URL the HTTP client refuses; on iOS the
+first request fails with it.
+
+Before `initialize`, both platforms answer alike: `getPaymentSession` returns `null`, `closeAllPaymentSessions`
+and `close()` do nothing, a call on a session fails with `AUTH_013` and `startPaymentSession` with `CONFIG_001`.
+(The Android SDK itself would throw `CONFIG_001` for all of them; the bridge answers as the iOS SDK does.)
+
+On Android, `initialize` hands the SDK the current Activity when there is one, otherwise the application Context;
+the SDK then learns the screen in front at its next `onResume`.
 
 ### Error callback
 
@@ -728,23 +1126,127 @@ GopaySDK.initialize({ environment: 'sandbox', clientId, shareableKey, errorCallb
 - The callback never changes what `initialize` does with the open sessions: a second `initialize` with the same
   connection keeps them, with a callback or without one.
 
-### Errors
+### After a network error
 
-Every failure of the SDK is thrown as a `GopayError` with the shared `code` of the native SDKs (`GopayErrorCode`,
-the codes of `ERROR_CODES.md` in the native repositories), the `message`, and when they apply `httpStatus`,
-`chargeState` and `gatewayError`. The bridge sends native errors to JS as data, since a rejected Expo promise
-carries only a code and a message. An unexpected failure of the bridge itself is a plain `Error` (an Expo error
-whose `code` starts with `ERR_`), never a `GopayError`.
+A `NETWORK_*` code means the request got no usable answer from the gateway, not that the payment failed. Do not start
+the payment again: read first where it stands, with `getChargeState()` or `getPaymentOutcome()`. What it means
+depends on the call that threw it.
 
-`initialize` on Android throws `CONFIG_006` at once for a development base URL the HTTP client refuses; on iOS the
-first request fails with it.
+- **`awaitChargeState` or `getChargeState`, after the charge call returned.** The charge reached the gateway and its
+  result is not known yet. Read the state again once the connection is back, and do not offer a new payment: the
+  customer may already have paid. If the app cannot get through, your backend learns the result from the webhook.
+- **The charge call itself** (`chargeWithEncryptedCard`, `chargeWithCardToken`, `chargeWithWallet`). Before it sends
+  the charge, the native SDK fetches the browser data and, when the payment token has expired, a new token, so the
+  error may come from before the charge went out.
+  - **With an HTTP status** (`NETWORK_002` for a 4xx, `NETWORK_003` for a 5xx) the gateway answered, and its message
+    says why. After a 5xx, read `getChargeState()` before anything else: the charge may exist. `PAYMENT_013` means a
+    charge already exists on the payment: do not charge again, follow that charge with `awaitChargeState` or
+    `getPaymentOutcome()`. `PAYMENT_012` means the payment does not exist for this session.
+  - **Without an HTTP status** (`NETWORK_001`, `NETWORK_004`, `NETWORK_005`, `NETWORK_007`) the charge may not have
+    gone out, or it reached the gateway and the answer was lost. Read `getChargeState()`: a charge state means the
+    charge exists, so follow it as above; `PAYMENT_012` means no charge exists.
 
-Before `initialize`, both platforms answer alike: `getPaymentSession` returns `null`, `closeAllPaymentSessions`
-and `close()` do nothing, a call on a session fails with `AUTH_013` and `startPaymentSession` with `CONFIG_001`.
-(The Android SDK itself would throw `CONFIG_001` for all of them; the bridge answers as the iOS SDK does.)
+```ts
+/** Whether the payment has a charge, after the charge call ended with a NETWORK_* code. */
+async function chargeExists(session: PaymentSession): Promise<boolean> {
+  try {
+    await session.getChargeState();
+    return true;
+  } catch (error) {
+    if (error instanceof GopayError && error.code === 'PAYMENT_012') return false; // no charge
+    throw error; // anything else, such as still being offline, does not tell
+  }
+}
+```
 
-On Android, `initialize` hands the SDK the current Activity when there is one, otherwise the application Context;
-the SDK then learns the screen in front at its next `onResume`.
+`getPaymentOutcome()` answers the same question in one read and says more: `'NOT_CHARGED'` on a payment that is
+`'CREATED'` or `'PAYMENT_METHOD_CHOSEN'` means no charge exists, `'UNDECIDED'` with a `charge` that one exists and is
+still being decided, so follow it with `awaitChargeState`, and `'PAID'`, `'DECLINED'` or `'NOT_CHARGED'` on a
+`'CANCELED'` or `'TIMEOUTED'` payment that the payment is over.
+
+When no charge exists after a code without an HTTP status, charge again with the same JWE while it is within its 10
+minutes: no charge used it, and `submitCardForm` has emptied the form, so this spares the customer typing the card
+again. Charge on the same session, or on a handle from `startPaymentSession` with the same `paymentId` and
+`paymentSecret`. Keep the JWE in memory only until a charge exists, and never log it. Once the 10 minutes are over,
+or when the gateway answered the charge with an error, have the customer enter the card again.
+
+---
+
+## Environments
+
+| `environment` | Gateway | For |
+| --- | --- | --- |
+| `'sandbox'` | `https://gw.sandbox.gopay.com/gp-gw/api/4.0/` | Integration and testing; no money moves |
+| `'production'` | `https://gate.gopay.com/gp-gw/api/4.0/` | Live payments |
+| `{ development: baseUrl }` | the address you pass | A gateway GoPay gave you that is neither |
+
+`'sandbox'` and `'production'` carry their own hosts. A development address must be an absolute `http` or `https`
+URL; one the native SDKs refuse fails with `CONFIG_006`, on Android at `initialize` and on iOS at the first request.
+Your backend and the app must use the same gateway: a payment exists only on the gateway it was created on, and the
+sandbox and production have their own keys. An `initialize` with another environment closes the open sessions. On
+Android the environment also decides where `isWalletAvailable()` asks Google Pay (`TEST` unless it is
+`'production'`).
+
+## Testing on the sandbox
+
+The sandbox is `environment: 'sandbox'`, with its host in the table above; it moves no money. GoPay's
+[test card table](https://help.gopay.com/en/articles/16847061-making-payments-in-the-test-environment) lists cards for
+its test environment; any CVV and any expiry in the future work there. These cards were tried with this package:
+
+| Card | Result on the sandbox |
+| --- | --- |
+| `4444 4444 4444 4448`, expiry `12/28`, CVV `123` | The charge ends `'SUCCEEDED'`, without a 3-D Secure challenge |
+| `4000 0000 0000 0002`, expiry `12/28`, CVV `123` | The charge ends `'FAILED'`: `awaitChargeState` throws `PAYMENT_006`, and `getPaymentOutcome()` answers `'DECLINED'` |
+
+The sandbox asks for a 3-D Secure challenge only now and then, and the test card table says nothing about it. GoPay
+told us that the card `5443 2280 0024 0128` (expiry `12/28`, CVV `123`) gets a challenge on a payment of more than
+800 CZK or 30 EUR; in our checks the gateway still let most such payments through without one: in runs of the native
+SDKs on 26 November 2026, 2 payments out of 16 got a challenge. The challenge is the page of GoPay's ACS simulator,
+with buttons for a fully authenticated payment (pay), a partially authenticated one, and an unauthenticated one
+(cancel). In production the challenge comes when the card's issuer asks for it.
+
+**Wallets on the sandbox.** Apple Pay on the sandbox works only on a device signed in with an Apple sandbox tester
+account; the iOS Simulator shows the sheet but gives an empty token, and the call ends with `PAYMENT_003` (see
+[Setting up Apple Pay](#setting-up-apple-pay)). Google Pay needs no setup on the sandbox: the gateway answers with
+Google's `TEST` environment, and the sheet shows test cards on a device or an emulator with Google Play and a Google
+account (see [Setting up Google Pay](#setting-up-google-pay)).
+
+## Security: what your app must do
+
+- **Keep the client secret on your server.** Not in the app, its JavaScript bundle (`EXPO_PUBLIC_` variables end up
+  in it) or version control. The app needs only `clientId` and `shareableKey`.
+- **Use `payment_secret` only for `startPaymentSession`.** Do not store it, log it or put it in a URL. The package
+  never logs it and never returns it to JS (`PaymentDetails` has no secret). A payment in progress does not survive
+  the app being terminated: keep only the payment's `id`, and ask your backend for the payment's state when the app
+  comes back.
+- **Do not log the JWE or a card token.** Charge the JWE in the app, or send it to your backend to save the card
+  (`POST /cards/tokens`), at once: it is single-use and valid for 10 minutes.
+- **Let the card form collect the card.** No card data crosses into JS: the card number, the expiry and the CVV stay
+  in the native SDK, and the form gives JS only its height, its validity and the submit flag. The package has no way
+  to pass a card from JS. According to the GoPay guide, an integration of this kind qualifies for PCI DSS SAQ-A, and
+  the merchant's code must not collect card data itself or build the JWE: the GoPay client SDK is the only supported
+  source of a JWE.
+- **Ship release builds with debug off.** Pass `debugLoggingEnabled: __DEV__`, as the [Quick start](#quick-start)
+  does, so that no release build writes the native SDKs' debug output to the device log.
+- **Keep the form's screen protection.** On Android the form sets `FLAG_SECURE` on the app's window while it is
+  mounted, except in a debuggable build: no screenshots or recordings of the app then. Do not clear the flag while
+  the form is on screen, for example with a library that switches screenshots back on. On iOS the form covers itself
+  in the app switcher and while the screen is recorded (see [Card form](#card-form)).
+- **Use the package as released.** Do not fork or patch it, and keep it current: security fixes of the package and
+  of the native SDKs reach your app only through released versions.
+
+The native SDKs' READMEs say more in their security notes: what third-party keyboards see, the operational data the
+SDK sends GoPay and how to reflect it in your privacy notice, the App Store privacy details and the Google Play Data
+safety form, and the PCI DSS scope
+([iOS](https://github.com/gopaycommunity/gopay-ios-sdk#security-notes),
+[Android](https://github.com/gopaycommunity/gopay-android-sdk#security-notes)). They apply to an app with this
+package as they do to a native app.
+
+## API reference
+
+[`docs/api`](docs/api/README.md) is the reference of every type and call the package exports, generated from its
+TypeScript types and their comments with TypeDoc (`npm run docs:api`). This README explains how the calls fit
+together; the reference has each signature and option.
 
 ---
 
@@ -825,8 +1327,8 @@ checkout and the native demos:
    again.
 
 Leaving the checkout closes its session; a payment left unpaid times out on the gateway. Sandbox test cards: GoPay's
-test card table, for example `4444 4444 4444 4448` (12/28, CVV 123) without a challenge and `5443 2280 0024 0128`
-with 1 000 Kč for one.
+test card table (see [Testing on the sandbox](#testing-on-the-sandbox)), for example `4444 4444 4444 4448` (12/28,
+CVV 123) without a challenge; `5443 2280 0024 0128` with 1 000 Kč gets one now and then, as GoPay told us.
 
 ### Developer console
 
