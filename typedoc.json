@@ -1,0 +1,47 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": [
+    "src/index.ts"
+  ],
+  "tsconfig": "tsconfig.json",
+  "out": "docs/api",
+  "plugin": [
+    "typedoc-plugin-markdown"
+  ],
+  "readme": "none",
+  "disableSources": true,
+  "hideGenerator": true,
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "outputFileStrategy": "members",
+  "entryFileName": "README.md",
+  "hidePageHeader": true,
+  "hideBreadcrumbs": true,
+  "useCodeBlocks": true,
+  "parametersFormat": "table",
+  "interfacePropertiesFormat": "table",
+  "typeAliasPropertiesFormat": "table",
+  "enumMembersFormat": "table",
+  "propertyMembersFormat": "table",
+  "sort": [
+    "source-order"
+  ],
+  "validation": {
+    "notExported": true,
+    "invalidLink": true,
+    "notDocumented": false
+  },
+  "excludeExternals": true,
+  "classPropertiesFormat": "table",
+  "membersWithOwnFile": [
+    "Class",
+    "Interface",
+    "TypeAlias",
+    "Function"
+  ],
+  "flattenOutputFiles": true,
+  "intentionallyNotExported": [
+    "GOPAY_ERROR_CODES"
+  ],
+  "treatWarningsAsErrors": true
+}
