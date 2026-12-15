@@ -19,8 +19,17 @@ import type {
  * a closed handle, or on a session the native SDK no longer has, fails with `AUTH_013`.
  */
 export interface PaymentSession {
+  /** The payment's `id`, as passed to `GopaySDK.startPaymentSession`. */
   readonly paymentId: string;
+  /** Reads the payment as the gateway reports it (`GET /payments/{id}`), without its secret. */
   getStatus(): Promise<PaymentDetails>;
+  /**
+   * Reads the payment once and says how it stands, without waiting: `'PAID'`, `'DECLINED'`,
+   * `'UNDECIDED'` (wait for the charge with `awaitChargeState`) or `'NOT_CHARGED'`. Use it where
+   * the app needs an answer now: back from the background during a payment, or after a charge
+   * call ended with a network error. It is for the screen the user sees; the notification to your
+   * backend settles the order. Rejects with `PAYMENT_012` when the payment does not exist.
+   */
   getPaymentOutcome(): Promise<PaymentOutcome>;
   /**
    * Charges the payment with the JWE of a card, the one `GopaySDK.submitCardForm` returned. The
@@ -49,6 +58,10 @@ export interface PaymentSession {
    * `PAYMENT_009` while another wallet sheet is open. A charge that fails keeps its own code.
    */
   chargeWithWallet(options?: ChargeOptions): Promise<ChargePaymentResponse>;
+  /**
+   * Reads the charge once (`GET /payments/{id}/charge`). Rejects with `PAYMENT_012` while the
+   * payment has no charge, for example after a wallet sheet closed without paying.
+   */
   getChargeState(): Promise<ChargePaymentResponse>;
   /**
    * Polls the charge until it is decided, running a 3DS challenge on the way in `'automatic'`
@@ -77,6 +90,14 @@ export interface PaymentSession {
    * opens the challenge; closing the session ends that wait with `AUTH_013`.
    */
   handle3dsVerification(params: Handle3dsVerificationParams): Promise<void>;
+  /**
+   * The details for paying the payment by bank transfer and its QR codes
+   * (`GET /payments/{id}/qr-payment/info`), for the customer to scan with a banking app. Charges
+   * nothing. `format` is the encoding of the images, `'png'` or `'svg'`; left out, the gateway's
+   * default, PNG. Each image in `qrCode` is a base64 string. According to GoPay, requesting it
+   * extends the payment's timeout to four days, and it is available only for payments in CZK and
+   * EUR.
+   */
   getQrPaymentInfo(format?: QrCodeFormat): Promise<QrPaymentDetails>;
   /**
    * Closes this handle for good. The native session, with its secret and token, closes with the

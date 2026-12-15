@@ -15,11 +15,22 @@ export type GopayEnvironment = 'production' | 'sandbox' | { development: string 
 
 /** Configuration of the SDK, `GopayConfig` of the native SDKs. */
 export interface GopayConfig {
+  /** `'sandbox'` while you integrate and test, `'production'` for live payments. */
   environment: GopayEnvironment;
+  /**
+   * Your client id from GoPay. Safe to ship in the app together with `shareableKey`: the pair
+   * reaches only the gateway's public endpoints and cannot charge on its own. Needed to encrypt
+   * a card and to charge.
+   */
   clientId?: string;
+  /** Your shareable key from GoPay, the public pair of `clientId`. Never your client secret. */
   shareableKey?: string;
-  /** Default `false`. */
+  /** Debug output of the native SDKs in the device log. Default `false`; keep it off in release builds. */
   debugLoggingEnabled?: boolean;
+  /**
+   * Language of the card form, e.g. `'cs'` or `'en'`. Left out, the form follows the device
+   * language, then Czech. The `locale` prop of a form takes precedence.
+   */
   locale?: string;
   /**
    * Your own translations of the card form, by locale code (`'cs'`, `'sk'`, …), each with all 12
@@ -31,10 +42,7 @@ export interface GopayConfig {
    * again makes sure.
    */
   customLocales?: Record<string, GopayLocaleStrings>;
-  /**
-   * Timeout of each request in milliseconds. Default 30000 on both platforms (the bridge always
-   * passes the value).
-   */
+  /** How long a request to the gateway waits for an answer, in milliseconds. Default 30000 on both platforms. */
   requestTimeoutMs?: number;
   /**
    * Called with each error the native SDK reports, once per error, for central logging. Not every
@@ -55,9 +63,14 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 /** The longest timeout Android takes (`Int.MAX_VALUE` ms); a longer one it replaces with its own default. */
 const MAX_REQUEST_TIMEOUT_MS = 2_147_483_647;
 
+/** What `GopaySDK.startPaymentSession` takes: the pair your backend got when it created the payment. */
 export interface StartPaymentSessionParams {
+  /** The payment's `id` from your backend. */
   paymentId: string;
-  /** Goes to the native SDK only; never logged and never sent back to JS. */
+  /**
+   * The payment's `payment_secret` from your backend. Goes to the native SDK only and never comes
+   * back to JS. Do not store it, log it or put it in a URL.
+   */
   paymentSecret: string;
   /** OAuth scopes; the native default is `'payment:charge payment:read'`. */
   scope?: string;
@@ -120,14 +133,26 @@ function requestTimeoutMs(value: number | undefined): number {
 /**
  * Entry point of the GoPay React Native SDK. Mirrors `GopaySDK` of the native iOS and Android SDKs.
  * Every failure of the SDK is thrown as a {@link GopayError}.
+ *
+ * @namespace
+ * @property version The version of the native GoPay SDK this package links, `GopaySDK.version`
+ * on iOS and Android.
+ * @property chargeReturnUrl `https://gopay.com/sdk/charge-return`, the address the native SDKs
+ * close the 3DS screen on when no usable `returnUrl` is given. A merchant without a website
+ * creates the payment with it as `callback.return_url`.
  */
 export const GopaySDK = Object.freeze({
-  /** Version of the native GoPay SDK this package links (`GopaySDK.version` on iOS and Android). */
+  /**
+   * Version of the native GoPay SDK this package links (`GopaySDK.version` on iOS and Android).
+   */
   get version(): string {
     return NativeGopay.version;
   },
 
-  /** `GopaySDK.chargeReturnUrl` of the native SDKs, the return address of a charge's 3DS. */
+  /**
+   * `GopaySDK.chargeReturnUrl` of the native SDKs, `https://gopay.com/sdk/charge-return`: the
+   * address the 3DS screen closes on when no usable `returnUrl` is given.
+   */
   get chargeReturnUrl(): string {
     return NativeGopay.chargeReturnUrl;
   },
@@ -137,7 +162,8 @@ export const GopaySDK = Object.freeze({
    * open sessions stay; with another one the native SDK closes them. On Android a development base
    * URL the HTTP client refuses throws `CONFIG_006` here; on iOS the first request fails with it.
    *
-   * @throws {GopayError}
+   * @group Methods
+   * @throws {@link GopayError} `CONFIG_006` on Android, as above.
    */
   initialize(config: GopayConfig): void {
     const native = toNativeConfig(config);
@@ -186,7 +212,9 @@ export const GopaySDK = Object.freeze({
    *
    * Each handle is closed on its own; the native session closes with the last one.
    *
-   * @throws {GopayError}
+   * @group Methods
+   * @throws {@link GopayError} `AUTH_010` when the gateway refuses the pair, `CONFIG_001` before
+   *   `initialize`, a `NETWORK_*` code when the gateway gives no usable answer.
    */
   async startPaymentSession(params: StartPaymentSessionParams): Promise<PaymentSession> {
     const { paymentId, paymentSecret, scope } = params;
@@ -199,18 +227,22 @@ export const GopaySDK = Object.freeze({
 
   /**
    * A new handle on the session of `paymentId`, or `null` when the native SDK has none. The handle
-   * counts as one of the session's handles: close it when done.
+   * counts as one of the session's handles: close it when done. Before `initialize` it answers
+   * `null`.
    *
-   * @throws {GopayError}
+   * @group Methods
+   * @throws {@link GopayError} An error the native SDK reports.
    */
   async getPaymentSession(paymentId: string): Promise<PaymentSession | null> {
     return obtainSession(paymentId);
   },
 
   /**
-   * Closes every open session; every handle given out before answers `AUTH_013`.
+   * Closes every open session; every handle given out before answers `AUTH_013`. Before
+   * `initialize` it does nothing.
    *
-   * @throws {GopayError}
+   * @group Methods
+   * @throws {@link GopayError} An error the native SDK reports.
    */
   async closeAllPaymentSessions(): Promise<void> {
     await closeAllSessions();
@@ -227,6 +259,8 @@ export const GopaySDK = Object.freeze({
    * needs no `initialize`. On Android it asks Google Play services, in the environment the config
    * implies (`TEST` unless the environment is `'production'`), and answers `false` before
    * `initialize` and where Play services cannot be asked.
+   *
+   * @group Methods
    */
   async isWalletAvailable(): Promise<boolean> {
     return NativeGopay.isWalletAvailable();
@@ -242,7 +276,8 @@ export const GopaySDK = Object.freeze({
    * Use the JWE promptly and for a single charge: the gateway accepts it once and within 10
    * minutes of its creation. Never log it.
    *
-   * @throws {GopayError} `VALIDATION_008` when no form is on screen under `formId` or its fields
+   * @group Methods
+   * @throws {@link GopayError} `VALIDATION_008` when no form is on screen under `formId` or its fields
    *   are empty, `VALIDATION_007` for an invalid card, `CONFIG_001` before
    *   `initialize`, and otherwise what the encryption ends with.
    */
@@ -251,11 +286,14 @@ export const GopaySDK = Object.freeze({
   },
 
   /**
-   * {@link GopaySDK.submitCardForm} that also returns what the gateway knows about the card. The
-   * lookup never fails the call: without an answer within 3 seconds, `cardMetadata` is missing and
-   * the JWE comes all the same. The call can therefore take up to 3 seconds longer.
+   * `submitCardForm` that also returns what the gateway knows about the card (`CardMetadata`), for
+   * showing the card or picking a flow; never let a payment depend on it. The lookup never fails
+   * the call: when the gateway knows nothing about the card, or gives no answer within 3 seconds,
+   * `cardMetadata` is missing and the JWE comes all the same. The call can therefore take up to 3
+   * seconds longer; keep the pay button disabled until it returns.
    *
-   * @throws {GopayError} What `submitCardForm` throws, for the same reasons.
+   * @group Methods
+   * @throws {@link GopayError} What `submitCardForm` throws, for the same reasons.
    */
   async submitCardFormWithMetadata(formId: string): Promise<EncryptedCardPayloadWithMetadata> {
     return unwrap(await NativeGopay.submitCardFormWithMetadata(formId));
@@ -265,6 +303,8 @@ export const GopaySDK = Object.freeze({
    * Drops the native SDK's copy of the card in the form with `formId` and empties its fields, for
    * when the user abandons the checkout while the form stays on screen. Never throws, and works
    * before `initialize` too. A form another one under the same `formId` covers is emptied too.
+   *
+   * @group Methods
    */
   clearCardFormData(formId: string): void {
     NativeGopay.clearCardFormData(formId);

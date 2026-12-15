@@ -13,6 +13,7 @@ import {
   type PaymentCardFormValidation,
 } from './cardForm';
 
+/** Props of {@link PaymentCardForm}. */
 export interface PaymentCardFormProps {
   /**
    * Identifies the form to `GopaySDK.submitCardForm`, `submitCardFormWithMetadata` and

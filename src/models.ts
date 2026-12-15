@@ -2,8 +2,10 @@
 // enum is a string literal union with the gateway's values. `'UNKNOWN'` is in each one the gateway
 // fills: the native SDKs map a value they do not know yet to it, and so must JS accept it.
 
+/** Currency of a payment, ISO 4217. */
 export type Currency = 'CZK' | 'EUR' | 'PLN' | 'USD' | 'GBP' | 'HUF' | 'RON' | 'UNKNOWN';
 
+/** State of a payment (`Payment Details.state`). */
 export type PaymentState =
   | 'CREATED'
   | 'PAID'
@@ -15,13 +17,20 @@ export type PaymentState =
   | 'PARTIALLY_REFUNDED'
   | 'UNKNOWN';
 
+/**
+ * State of a charge. Decided only once it is `'SUCCEEDED'` or `'FAILED'`; `'ACTION_REQUIRED'`
+ * means a 3DS challenge is waiting.
+ */
 export type ChargeState =
   'REQUESTED' | 'PROCESSING' | 'ACTION_REQUIRED' | 'SUCCEEDED' | 'FAILED' | 'UNKNOWN';
 
+/** Card scheme. */
 export type CardScheme = 'VISA' | 'MASTERCARD' | 'UNKNOWN';
 
+/** Kind of action a charge asks for; `'EMV3DS'` is a 3DS challenge. */
 export type ChargeActionType = 'EMV3DS' | 'UNKNOWN';
 
+/** State of the 3DS authentication of a charge. */
 export type Emv3dsState =
   | 'CREATED'
   | 'CHALLENGE_REQUIRED'
@@ -31,6 +40,7 @@ export type Emv3dsState =
   | 'FAILED'
   | 'UNKNOWN';
 
+/** The customer the payment was created with. */
 export interface PaymentCustomer {
   readonly email: string;
   readonly firstName?: string;
@@ -43,8 +53,10 @@ export interface PaymentCustomer {
   readonly customerId?: string;
 }
 
+/** What the gateway reports about the card a charge used; never the whole card number. */
 export interface InstrumentDetails {
   readonly inputType: string;
+  /** The card number with all but a few digits masked. */
   readonly maskedPan?: string;
   readonly expirationMonth?: string;
   readonly expirationYear?: string;
@@ -52,22 +64,28 @@ export interface InstrumentDetails {
   readonly fingerprint?: string;
 }
 
+/** The payment instrument of a charge. */
 export interface PaymentInstrumentData {
   readonly paymentInstrument: string;
   readonly details?: InstrumentDetails;
 }
 
+/** What a charge in `'ACTION_REQUIRED'` asks for. */
 export interface ChargeAction {
   readonly actionType: ChargeActionType;
   readonly state?: Emv3dsState;
+  /** The address of the 3DS challenge, for `PaymentSession.handle3dsVerification`. */
   readonly redirectUrl?: string;
 }
 
+/** A charge of the payment, as the charge calls and `getChargeState` return it. */
 export interface ChargePaymentResponse {
   readonly id: string;
   readonly state: ChargeState;
   readonly paymentInstrument?: PaymentInstrumentData;
+  /** The 3DS challenge, while the state is `'ACTION_REQUIRED'`. */
   readonly action?: ChargeAction;
+  /** Why the charge failed, when the gateway sends a reason. */
   readonly failReason?: string;
 }
 
@@ -156,18 +174,29 @@ export interface PaymentDetails {
   readonly charge?: ChargePaymentResponse;
 }
 
-/** `PaymentOutcome.Outcome` of the native SDKs. */
+/**
+ * How a payment stands, `PaymentOutcome.Outcome` of the native SDKs:
+ * - `'PAID'`: paid, authorized or refunded, or still open with a charge that succeeded.
+ * - `'DECLINED'`: the charge failed; paying again needs a new payment.
+ * - `'UNDECIDED'`: still open and its charge not decided yet.
+ * - `'NOT_CHARGED'`: nothing was charged; on a payment that is canceled or timed out the payment
+ *   is over.
+ */
 export type PaymentOutcomeValue = 'PAID' | 'DECLINED' | 'NOT_CHARGED' | 'UNDECIDED';
 
+/** What `PaymentSession.getPaymentOutcome` resolves with. */
 export interface PaymentOutcome {
   readonly outcome: PaymentOutcomeValue;
+  /** The whole payment, as `getStatus` returns it. */
   readonly payment: PaymentDetails;
   /** `payment.charge`, as the native `PaymentOutcome.charge`. */
   readonly charge?: ChargePaymentResponse;
 }
 
+/** Encoding of the QR images of `getQrPaymentInfo`. */
 export type QrCodeFormat = 'png' | 'svg';
 
+/** The recipient's account in the local format. */
 export interface QrLocalBankAccount {
   readonly prefix: string;
   readonly accountNumber: string;
@@ -175,17 +204,20 @@ export interface QrLocalBankAccount {
   readonly variableSymbol: string;
 }
 
+/** The recipient's account in the international format. */
 export interface QrInternationalBankAccount {
   readonly bic?: string;
   readonly iban?: string;
   readonly reference?: string;
 }
 
+/** The recipient's account, in the formats the gateway sends. */
 export interface QrRecipientBankAccount {
   readonly local?: QrLocalBankAccount;
   readonly international?: QrInternationalBankAccount;
 }
 
+/** The recipient's address. */
 export interface QrRecipientAddress {
   readonly street?: string;
   readonly city?: string;
@@ -193,12 +225,17 @@ export interface QrRecipientAddress {
   readonly country?: string;
 }
 
+/** Who receives the transfer. */
 export interface QrRecipient {
   readonly name?: string;
   readonly bankAccount?: QrRecipientBankAccount;
   readonly address?: QrRecipientAddress;
 }
 
+/**
+ * The QR images, base64, one per regional format the gateway offers for the payment: SPAYD
+ * (Czech Republic), Pay by Square (Slovakia), SEPA (EUR payments), MNB (Hungary).
+ */
 export interface QrCodeList {
   readonly spayd?: string;
   readonly paybysquare?: string;
@@ -206,6 +243,7 @@ export interface QrCodeList {
   readonly mnbQr?: string;
 }
 
+/** What `PaymentSession.getQrPaymentInfo` resolves with: the transfer's details and its QR images. */
 export interface QrPaymentDetails {
   /** In the currency's minor units. */
   readonly amount: number;
