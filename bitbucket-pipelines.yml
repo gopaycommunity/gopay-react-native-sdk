@@ -30,6 +30,11 @@ definitions:
                   - npm run build
                   # What npm would publish: every file of the package and nothing else.
                   - node scripts/check-pack.mjs
+                  # The API reference in docs/api is generated from src/ (typedoc.json) and checked
+                  # in: generate it again and fail when it differs from the commit, new files included.
+                  - npm run docs:api
+                  - git add --intent-to-add docs/api
+                  - git diff --exit-code --stat -- docs/api
               artifacts:
                   - coverage/lcov.info
         - step: &android-example
