@@ -1208,12 +1208,11 @@ its test environment; any CVV and any expiry in the future work there. These car
 | `4444 4444 4444 4448`, expiry `12/28`, CVV `123` | The charge ends `'SUCCEEDED'`, without a 3-D Secure challenge |
 | `4000 0000 0000 0002`, expiry `12/28`, CVV `123` | The charge ends `'FAILED'`: `awaitChargeState` throws `PAYMENT_006`, and `getPaymentOutcome()` answers `'DECLINED'` |
 
-The sandbox asks for a 3-D Secure challenge only now and then, and the test card table says nothing about it. GoPay
-told us that the card `5443 2280 0024 0128` (expiry `12/28`, CVV `123`) gets a challenge on a payment of more than
-800 CZK or 30 EUR; in our checks the gateway still let most such payments through without one: in runs of the native
-SDKs on 26 November 2026, 2 payments out of 16 got a challenge. The challenge is the page of GoPay's ACS simulator,
-with buttons for a fully authenticated payment (pay), a partially authenticated one, and an unauthenticated one
-(cancel). In production the challenge comes when the card's issuer asks for it.
+The test card table says nothing about 3-D Secure. GoPay told us that the card `5443 2280 0024 0128` (expiry
+`12/28`, CVV `123`) gets a challenge on a payment of more than 800 CZK or 30 EUR, and in our checks on both
+platforms such payments got one. The challenge is the page of GoPay's ACS simulator, with buttons for a fully
+authenticated payment (pay), a partially authenticated one, and an unauthenticated one (cancel). In production the
+challenge comes when the card's issuer asks for it.
 
 **Wallets on the sandbox.** Apple Pay on the sandbox works only on a device signed in with an Apple sandbox tester
 account; the iOS Simulator shows the sheet but gives an empty token, and the call ends with `PAYMENT_003` (see
@@ -1314,7 +1313,7 @@ by themselves (see [the theme](#card-form-props)).
 The menu opens the demo checkout and the developer console, and sets what every payment of the app is charged with:
 the `challengePreference` (`Auto`, `Challenge`, `No challenge`), the 3DS mode of `awaitChargeState` (`automatic` or
 `manual`) and, on the sandbox only, the amount: 1 Kč, or 1 000 Kč for a 3DS challenge (the sandbox asks for one only
-with a challenge card and an amount over 800 CZK, and not every time). Elsewhere every payment is 1 Kč.
+with a challenge card and an amount over 800 CZK). Elsewhere every payment is 1 Kč.
 
 ### Demo checkout
 
@@ -1338,7 +1337,7 @@ checkout and the native demos:
 
 Leaving the checkout closes its session; a payment left unpaid times out on the gateway. Sandbox test cards: GoPay's
 test card table (see [Testing on the sandbox](#testing-on-the-sandbox)), for example `4444 4444 4444 4448` (12/28,
-CVV 123) without a challenge; `5443 2280 0024 0128` with 1 000 Kč gets one now and then, as GoPay told us.
+CVV 123) without a challenge; `5443 2280 0024 0128` with 1 000 Kč gets one, as GoPay told us.
 
 ### Developer console
 

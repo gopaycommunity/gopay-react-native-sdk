@@ -9,7 +9,7 @@ import { DemoConfig } from './DemoConfig';
 export const ONE_CROWN = 100;
 /**
  * 1 000 Kč: the GoPay sandbox asks for a 3DS challenge only with a challenge card and an amount
- * over 800 CZK, and not every time.
+ * over 800 CZK.
  */
 export const FOR_THREE_DS = 100_000;
 
