@@ -994,12 +994,14 @@ Before the sheet, fetching the wallet's configuration fails as a request does (`
 that fails keeps its own code. While the payment has no charge yet, after `PAYMENT_011` say, `getChargeState()`
 rejects with `PAYMENT_012`. The native SDKs do not report `PAYMENT_011` to `errorCallback`.
 
-#### Setting up Apple Pay
+### Setting up Apple Pay
 
 The sheet works only once the app and GoPay are set up for it. The steps are in the GoPay guide,
-[Apple Pay, App setup](https://api-docs.gopay.com/en/docs/06-apple-pay.md); in short, you create an Apple Merchant ID,
-enable Apple Pay for the app with that ID, and exchange the Payment Processing Certificate with GoPay through
-`integration@gopay.com`.
+[Setting up Apple Pay, In the merchant's application](https://api-docs.gopay.com/en/docs/06-apple-pay-setup.md); in
+short, you create two Apple Merchant IDs, one for the sandbox and one for production, send them to GoPay through
+`integration@gopay.com`, turn the certificate signing request GoPay sends for each into a Payment Processing
+Certificate and send it back, and turn on Apple Pay for the app's App ID with both Merchant IDs. How the app pays is
+in GoPay's [Paying with Apple Pay](https://api-docs.gopay.com/en/docs/06-apple-pay.md).
 
 The Merchant ID, the card networks and the amounts on the sheet come from the gateway for each payment; the
 package has no Apple Pay settings of its own. The Merchant ID the gateway sends has to be in the app's entitlement
@@ -1009,17 +1011,23 @@ config plugin writes it at prebuild:
 ```json
 {
   "expo": {
-    "plugins": [["@gopaycz/gopay-react-native-sdk", { "merchantIdentifier": "merchant.com.example.shop" }]]
+    "plugins": [
+      [
+        "@gopaycz/gopay-react-native-sdk",
+        { "merchantIdentifier": ["merchant.com.example.shop.sandbox", "merchant.com.example.shop"] }
+      ]
+    ]
   }
 }
 ```
 
 `npx expo install @gopaycz/gopay-react-native-sdk` has already added the plugin to `plugins` in `app.json`, as a bare
 entry without options: give that entry the options instead of adding the plugin a second time.
-`merchantIdentifier` takes one Merchant ID or an array of them. Merchant IDs the entitlement has already stay;
-without `merchantIdentifier` the plugin changes nothing. The App ID of the app needs Apple Pay with the same
-Merchant ID in Apple's developer portal, so that the provisioning profile allows the entitlement. In an app without
-prebuild, add the Apple Pay capability with the Merchant ID in Xcode instead.
+`merchantIdentifier` takes one Merchant ID or an array of them; list both, the sandbox one and the production one.
+Merchant IDs the entitlement has already stay; without `merchantIdentifier` the plugin changes nothing. The App ID
+of the app needs Apple Pay with the same Merchant IDs in Apple's developer portal, so that the provisioning profile
+allows the entitlement. In an app without prebuild, add the Apple Pay capability with the Merchant IDs in Xcode
+instead.
 
 In the iOS Simulator the sheet shows, but gives back an empty token, so the call ends with `PAYMENT_003`. Test the
 payment on a device signed in with an Apple Pay sandbox tester account, see Apple's
@@ -1032,7 +1040,8 @@ the tokenization parameters come from the gateway for each payment. In the sandb
 Google's side: the gateway answers with `TEST`, and Google Pay shows test cards under an unverified-merchant banner.
 Production needs the app registered in the [Google Pay & Wallet Console](https://pay.google.com/business/console)
 and approved, and your Google merchant identifier sent to GoPay; the steps are in the GoPay guide,
-[Google Pay, App setup](https://api-docs.gopay.com/en/docs/07-google-pay.md).
+[Setting up Google Pay, In the merchant's application](https://api-docs.gopay.com/en/docs/07-google-pay-setup.md). How
+the app pays is in GoPay's [Paying with Google Pay](https://api-docs.gopay.com/en/docs/07-google-pay.md).
 
 On an Android emulator without a Google account we saw `isWalletAvailable()` answer `false`, and
 `chargeWithWallet()` called there anyway showed Google Play services' message that Google Pay needs a Google
