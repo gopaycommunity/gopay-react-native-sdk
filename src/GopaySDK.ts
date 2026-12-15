@@ -201,11 +201,11 @@ export const GopaySDK = Object.freeze({
   /**
    * Starts the session for a payment and resolves once the native SDK has it.
    *
-   * Unlike the native SDKs, a start for a payment that has a session already (after a reload, or
-   * the second effect run of React Strict Mode) resolves with a handle on that session instead of
-   * throwing `AUTH_012`. JS asks the native SDK first, so such a start sends nothing: its
-   * `paymentSecret` goes nowhere. The secret reaches the gateway a second time in two cases only:
-   * when two starts of the same payment run at once, the second one sends its secret before the
+   * Unlike the native SDKs, a start for a payment that has a session already (after a reload, for
+   * one) resolves with a handle on that session instead of throwing `AUTH_012`. JS asks the native
+   * SDK first, so such a start sends nothing: its `paymentSecret` goes nowhere. The secret reaches
+   * the gateway a second time in two cases only: when two starts of the same payment run at once,
+   * as the two effect runs of React Strict Mode do, the second one sends its secret before the
    * native SDK answers `AUTH_012`, and then resolves with a handle too, unless the gateway refuses
    * that secret; and when `closeAllPaymentSessions` overlaps a start, which may have closed the
    * session the start opened, the start asks again and starts natively once more with its secret.

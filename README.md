@@ -489,11 +489,12 @@ everything asynchronous. Every type and call is in the [API reference](#api-refe
 
 Unlike the native SDKs, `startPaymentSession` for a payment that has a session already resolves with a handle on
 that session instead of failing with `AUTH_012`. A reload or React Strict Mode, which runs effects twice in
-development, then needs no special care. JS asks the native SDK first, so such a start sends nothing and its
-`paymentSecret` goes nowhere: the session keeps the credentials it started with. The secret reaches the gateway a
-second time in two cases only. When two starts of the same payment run at the same time, the second one sends its
-secret before the native SDK answers `AUTH_012`; it then resolves with a handle too, unless the gateway refuses
-that secret. And when `closeAllPaymentSessions` overlaps a start, it may have closed the session the start opened,
+development, then needs no special care. JS asks the native SDK first, so a start after the session exists sends
+nothing and its `paymentSecret` goes nowhere: the session keeps the credentials it started with. The secret reaches
+the gateway a second time in two cases only. When two starts of the same payment run at the same time, as the two
+effect runs of Strict Mode do (the second starts before the first has an answer), the second one sends its secret
+before the native SDK answers `AUTH_012`; it then resolves with a handle too, unless the gateway refuses that
+secret. And when `closeAllPaymentSessions` overlaps a start, it may have closed the session the start opened,
 so the start asks again and starts natively once more with its secret. Every other error of the start is thrown as
 it is.
 
