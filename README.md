@@ -1409,7 +1409,10 @@ passed:
 
 - **Lint, typecheck, test and package** (`node:22`): the commands above, the lint failing on any warning, then
   `npm run build` and `node scripts/check-pack.mjs`, which fails when `npm pack` would publish a file outside the
-  package (tests, `example/`) or leave out one it needs.
+  package (tests, `example/`) or leave out one it needs, and last `npm run docs:api` with
+  `git diff --exit-code`, which fails when the [API reference](#api-reference) generated from `src/` differs from
+  the one in `docs/api`. After changing a public
+  type or its comment, run `npm run docs:api` and commit `docs/api` with it.
 - **Build the Android example** (`cimg/android:2025.04` with Node 22): the JVM tests of the bridge's Kotlin
   (`android/src/test`), then a release build of `example/` for one ABI,
   without `example/.env.local`. It takes about 18 minutes, so a pull request runs it only when it changes
@@ -1424,6 +1427,7 @@ The same locally, from the repository root:
 ```bash
 npm ci && npm ci --prefix example
 npm run lint -- --max-warnings 0 && npm run typecheck && npm test -- --ci --coverage && npm run build && node scripts/check-pack.mjs
+npm run docs:api && git add --intent-to-add docs/api && git diff --exit-code --stat -- docs/api
 cd example && npx expo prebuild --platform android --no-install
 cd android && ./gradlew :gopaycz-gopay-react-native-sdk:testDebugUnitTest
 ./gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a
